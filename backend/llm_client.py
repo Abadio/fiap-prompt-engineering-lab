@@ -37,11 +37,36 @@ def _gerar_mock(prompt: str) -> str:
     return json.dumps(resposta, ensure_ascii=False)
 
 
-# TODO [Lab 2 · Parte 2] Substitua pelo llm_client.py da Aula 01.
-# Dica: mantenha a assinatura gerar(prompt) -> str, use config.LLM_API_KEY e config.LLM_MODEL e peça JSON
-# (temperature baixa). Se o modelo cercar o JSON com ```json, remova as cercas antes de devolver.
+TIMEOUT_S = 60.0
+
+# Cercas de código que alguns modelos colocam em volta do JSON: ```json ... ```
+_CERCA = re.compile(r"^\s*```(?:json)?\s*|\s*```\s*$")
+
+_cliente_openai = None
+
+
+def _limpar(texto: str) -> str:
+    """Remove as cercas ```json para devolver só o texto puro do JSON."""
+    return _CERCA.sub("", texto or "").strip()
+
+
 def _gerar_openai(prompt: str) -> str:
-    raise NotImplementedError("Lab 2 · Parte 2: substitua pelo llm_client.py da Aula 01 (openai)")
+    """OpenAI ou qualquer gateway compatível (ex.: FIAP AI Gateway, via LLM_BASE_URL)."""
+    global _cliente_openai
+    if _cliente_openai is None:
+        from openai import OpenAI  # import aqui: o backend sobe mesmo sem o pacote, no modo mock
+
+        _cliente_openai = OpenAI(
+            api_key=config.LLM_API_KEY,
+            base_url=config.LLM_BASE_URL or None,
+            timeout=TIMEOUT_S,
+        )
+    resposta = _cliente_openai.chat.completions.create(
+        model=config.LLM_MODEL,
+        messages=[{"role": "user", "content": prompt}],
+        temperature=0.1,  # respostas estáveis: o agente precisa devolver sempre o mesmo formato
+    )
+    return _limpar(resposta.choices[0].message.content)
 
 
 def _gerar_anthropic(prompt: str) -> str:

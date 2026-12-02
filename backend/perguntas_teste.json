@@ -4,13 +4,49 @@
     "doc_esperado": "quantum_returns.md",
     "secao_esperada": "3.1"
   },
-  { "pergunta": "", "doc_esperado": "", "secao_esperada": "" },
-  { "pergunta": "", "doc_esperado": "", "secao_esperada": "" },
-  { "pergunta": "", "doc_esperado": "", "secao_esperada": "" },
-  { "pergunta": "", "doc_esperado": "", "secao_esperada": "" },
-  { "pergunta": "", "doc_esperado": "", "secao_esperada": "" },
-  { "pergunta": "", "doc_esperado": "", "secao_esperada": "" },
-  { "pergunta": "", "doc_esperado": "", "secao_esperada": "" },
-  { "pergunta": "", "doc_esperado": "", "secao_esperada": "" },
-  { "pergunta": "", "doc_esperado": "", "secao_esperada": "" }
+  {
+    "pergunta": "Meu fone parou de funcionar depois de dois meses de uso. O que acontece agora?",
+    "doc_esperado": "quantum_warranty.md",
+    "secao_esperada": "2.2"
+  },
+  {
+    "pergunta": "A caixa chegou amassada e a tela do produto está trincada. O que eu faço?",
+    "doc_esperado": "quantum_damage.md",
+    "secao_esperada": "2.1"
+  },
+  {
+    "pergunta": "Depois que eu devolver o produto, em quanto tempo recebo o dinheiro de volta?",
+    "doc_esperado": "quantum_returns.md",
+    "secao_esperada": "5.1"
+  },
+  {
+    "pergunta": "Até quando consigo mudar o endereço de entrega?",
+    "doc_esperado": "quantum_shipping.md",
+    "secao_esperada": "3.2"
+  },
+  {
+    "pergunta": "Dá para cancelar a compra antes de ela sair para entrega?",
+    "doc_esperado": "quantum_faq.md",
+    "secao_esperada": "1.1"
+  },
+  {
+    "pergunta": "Achei o mesmo produto mais barato em outra loja. Vocês cobrem o preço?",
+    "doc_esperado": "quantum_faq.md",
+    "secao_esperada": "1.3"
+  },
+  {
+    "pergunta": "A Quantum pode pedir a minha senha pelo chat?",
+    "doc_esperado": "quantum_security.md",
+    "secao_esperada": "1.1"
+  },
+  {
+    "pergunta": "Qual o valor mínimo da compra para ter frete grátis?",
+    "doc_esperado": "quantum_shipping.md",
+    "secao_esperada": "1.3"
+  },
+  {
+    "pergunta": "Meu pacote está sem atualização no rastreio há duas semanas. Ele foi perdido?",
+    "doc_esperado": "quantum_damage.md",
+    "secao_esperada": "3.1"
+  }
 ]

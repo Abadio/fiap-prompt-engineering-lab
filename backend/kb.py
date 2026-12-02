@@ -23,13 +23,44 @@ Importe numpy e sentence_transformers DENTRO das funções, para o backend subir
 
 import argparse
 import json
+import re
 import sys
+from functools import lru_cache
 from pathlib import Path
 
 import config
 
 VETORES_PATH = config.KB_INDEX_DIR / "vetores.npy"
 META_PATH = config.KB_INDEX_DIR / "meta.json"
+
+# "## 3.1 Direito de arrependimento: prazo para devolver" -> secao "3.1", titulo "Direito de ..."
+_SECAO = re.compile(r"^##\s+(?P<secao>\d+(?:\.\d+)*)\s+(?P<titulo>.+?)\s*$")
+# "- Versão: 3.2" e "- Vigência: 2026-01-01" no cabeçalho de cada documento
+_CABECALHO = re.compile(r"^-\s*(?P<campo>Versão|Vigência):\s*(?P<valor>.+?)\s*$")
+
+
+@lru_cache(maxsize=1)
+def _modelo():
+    """Carrega o modelo de embeddings uma vez só (a primeira carga baixa ~500 MB)."""
+    from sentence_transformers import SentenceTransformer
+
+    return SentenceTransformer(config.EMBEDDING_MODEL)
+
+
+@lru_cache(maxsize=1)
+def _indice():
+    """Carrega vetores.npy e meta.json uma vez só. Rode `python kb.py indexar` se não existirem."""
+    import numpy as np
+
+    vetores = np.load(VETORES_PATH)
+    with open(META_PATH, encoding="utf-8") as f:
+        meta = json.load(f)
+    return vetores, meta
+
+
+def _texto_para_embedding(trecho: dict) -> str:
+    # O título da seção entra junto: ele resume o assunto e melhora a busca.
+    return f"passage: {trecho['titulo']}. {trecho['texto']}"
 
 
 def trechos(pasta: Path | str = config.DATASET_DIR) -> list[dict]:
@@ -44,10 +75,33 @@ def trechos(pasta: Path | str = config.DATASET_DIR) -> list[dict]:
             "texto": "...conteúdo da seção...",
         }
     """
-    # TODO [Lab 2 · Parte 1] Percorra sorted(Path(pasta).glob("quantum_*.md")) e quebre o texto
-    # nas linhas que começam com "## ". Versão e vigência estão no cabeçalho ("- Versão: 3.2").
-    # Confira o resultado com GET /api/v1/kb/chunks: devem sair 42 trechos com os mesmos doc e secao.
-    raise NotImplementedError("Lab 2 · Parte 1: implemente trechos(pasta) em kb.py")
+    resultado = []
+    for arquivo in sorted(Path(pasta).glob("quantum_*.md")):
+        cabecalho = {"Versão": "", "Vigência": ""}
+        atual = None  # seção que está sendo lida
+
+        for linha in arquivo.read_text(encoding="utf-8").splitlines():
+            m_secao = _SECAO.match(linha)
+            if m_secao:
+                atual = {
+                    "doc": arquivo.name,
+                    "secao": m_secao["secao"],
+                    "titulo": m_secao["titulo"],
+                    "versao": cabecalho["Versão"],
+                    "vigencia": cabecalho["Vigência"],
+                    "linhas": [],
+                }
+                resultado.append(atual)
+            elif atual is None:
+                m_cab = _CABECALHO.match(linha)  # antes da 1ª seção: cabeçalho do documento
+                if m_cab:
+                    cabecalho[m_cab["campo"]] = m_cab["valor"]
+            else:
+                atual["linhas"].append(linha)
+
+    for t in resultado:
+        t["texto"] = "\n".join(t.pop("linhas")).strip()
+    return resultado
 
 
 def indexar() -> None:
@@ -57,10 +111,20 @@ def indexar() -> None:
         kb_index/vetores.npy  -> matriz (n_trechos, dim) com embeddings normalizados
         kb_index/meta.json    -> lista de trechos na mesma ordem das linhas da matriz
     """
-    # TODO [Lab 2 · Parte 1] SentenceTransformer(config.EMBEDDING_MODEL).encode(
-    # ["passage: " + t["texto"] for t in ts], normalize_embeddings=True). Grave com np.save
-    # e json.dump(ensure_ascii=False). Crie a pasta com config.KB_INDEX_DIR.mkdir(exist_ok=True).
-    raise NotImplementedError("Lab 2 · Parte 1: implemente indexar() em kb.py")
+    import numpy as np
+
+    ts = trechos()
+    if not ts:
+        raise FileNotFoundError(f"Nenhum quantum_*.md em {config.DATASET_DIR}. Rode: python baixar_kb.py")
+
+    vetores = _modelo().encode([_texto_para_embedding(t) for t in ts], normalize_embeddings=True)
+
+    config.KB_INDEX_DIR.mkdir(exist_ok=True)
+    np.save(VETORES_PATH, vetores.astype("float32"))
+    with open(META_PATH, "w", encoding="utf-8") as f:
+        json.dump(ts, f, ensure_ascii=False, indent=2)
+    _indice.cache_clear()  # o próximo buscar() lê o índice novo
+    print(f"{len(ts)} trechos indexados · dimensão {vetores.shape[1]}")
 
 
 def buscar(pergunta: str, k: int = 3) -> list[dict]:
@@ -69,10 +133,14 @@ def buscar(pergunta: str, k: int = 3) -> list[dict]:
     Cada item é o dicionário de meta.json acrescido de "score" (float, cosseno de 0 a 1):
         {"doc": "...", "secao": "...", "versao": "...", "vigencia": "...", "texto": "...", "score": 0.84}
     """
-    # TODO [Lab 2 · Parte 1] Carregue vetores.npy e meta.json (de preferência uma vez só, em cache),
-    # gere o embedding de "query: " + pergunta com normalize_embeddings=True e calcule
-    # vetores @ q. Use np.argsort(-scores)[:k] e converta o score com float().
-    raise NotImplementedError("Lab 2 · Parte 1: implemente buscar(pergunta, k) em kb.py")
+    import numpy as np
+
+    vetores, meta = _indice()
+    q = _modelo().encode("query: " + pergunta, normalize_embeddings=True)
+    scores = vetores @ q  # vetores normalizados: produto escalar = cosseno
+
+    melhores = np.argsort(-scores)[:k]
+    return [{**meta[i], "score": float(scores[i])} for i in melhores]
 
 
 def _cli() -> int:
