@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { ErroLab, lab, type LinhaComparacao, useCarga } from './api';
+import { ErroLab, lab, type LinhaComparacao, type Respostas, useCarga } from './api';
 import { COR, CaixaErro, Estado, Legenda, Painel, fmt, useDica } from './ui';
 
 type Metrica = 'hit3_evidencia' | 'mrr' | 'tokens_por_pergunta' | 'desatualizados_top3';
@@ -33,10 +33,11 @@ function Barras({ linhas, metrica }: { linhas: LinhaComparacao[]; metrica: (type
             return (
               <g key={c}>
                 <text x={ROTULO - 8} y={y + LINHA + 4} textAnchor="end" className="eixo-svg">
-                  {c.replace('quantum_kb_', '').replace('quantum_kb', 'quantum_kb')}
+                  {c.replace('quantum_kb_', '')}
                 </text>
                 {[false, true].map((filtro, j) => {
                   const l = linhas.find((x) => x.colecao === c && x.filtro_vigente === filtro);
+                  if (!l) return null; // o v1 do grupo não tem versão com filtro
                   const v = valor(l);
                   const w = v === null ? 0 : Math.max(v > 0 ? 3 : 0, (v / max) * L);
                   const yy = y + j * (LINHA + 2);
@@ -70,6 +71,198 @@ function Barras({ linhas, metrica }: { linhas: LinhaComparacao[]; metrica: (type
         {dica.elemento}
       </div>
     </div>
+  );
+}
+
+const LC = 340;
+const AC = 220;
+const MC = { esq: 44, dir: 16, topo: 14, base: 36 };
+
+/** Uma medida contra o tamanho médio do chunk. Um gráfico por medida: nunca dois eixos y. */
+function Curva({ linhas, medida, titulo, casas }: { linhas: LinhaComparacao[]; medida: 'mrr' | 'hit3_evidencia' | 'tokens_por_pergunta'; titulo: string; casas: number }) {
+  const dica = useDica();
+  const pontos = linhas.filter((l) => !l.erro && l.palavras_por_chunk !== undefined && (l.filtro_vigente || l.colecao === 'v1 do grupo'));
+  if (pontos.length === 0) return null;
+  const xs = pontos.map((p) => p.palavras_por_chunk!);
+  const ys = pontos.map((p) => p[medida] as number);
+  const [x0, x1] = [0, Math.max(...xs) * 1.08];
+  const [y0, y1] = medida === 'tokens_por_pergunta' ? [0, Math.max(...ys) * 1.1] : [Math.max(0, Math.min(...ys) - 0.1), 1];
+  const sx = (x: number) => MC.esq + ((x - x0) / (x1 - x0)) * (LC - MC.esq - MC.dir);
+  const sy = (y: number) => AC - MC.base - ((y - y0) / (y1 - y0 || 1)) * (AC - MC.topo - MC.base);
+  const fixos = pontos.filter((p) => p.estrategia === 'fixed' && p.colecao !== 'quantum_kb_fixed15').sort((a, b) => a.palavras_por_chunk! - b.palavras_por_chunk!);
+  const marcas = Array.from({ length: 5 }, (_, i) => y0 + ((y1 - y0) * i) / 4);
+  return (
+    <div className="multiplo">
+      <h4>{titulo}</h4>
+      <div className="grafico">
+        <svg viewBox={`0 0 ${LC} ${AC}`} role="img" aria-label={`${titulo} por tamanho do chunk`}>
+          {marcas.map((m) => (
+            <g key={m}>
+              <line x1={MC.esq} x2={LC - MC.dir} y1={sy(m)} y2={sy(m)} stroke={COR.grade} />
+              <text x={MC.esq - 6} y={sy(m) + 4} textAnchor="end" className="eixo-svg">
+                {fmt(m, casas)}
+              </text>
+            </g>
+          ))}
+          {[0, 100, 200, 300].filter((t) => t <= x1).map((t) => (
+            <text key={t} x={sx(t)} y={AC - MC.base + 16} textAnchor="middle" className="eixo-svg">
+              {t}
+            </text>
+          ))}
+          <text x={(LC + MC.esq) / 2} y={AC - 4} textAnchor="middle" className="eixo-svg">
+            palavras por chunk
+          </text>
+          {fixos.length > 1 && (
+            <polyline
+              points={fixos.map((p) => `${sx(p.palavras_por_chunk!)},${sy(p[medida] as number)}`).join(' ')}
+              fill="none"
+              stroke={COR.serie1}
+              strokeWidth={2}
+            />
+          )}
+          {pontos.map((p) => {
+            const v1 = p.colecao === 'v1 do grupo';
+            const nome = v1 ? 'v1' : p.colecao.replace('quantum_kb_', '').replace('quantum_kb', 'agente');
+            return (
+              <g
+                key={p.colecao}
+                onMouseMove={(e) =>
+                  dica.mostrar(
+                    e,
+                    <>
+                      <strong>{p.colecao}</strong> {v1 ? '(sem filtro)' : '(com filtro)'}
+                      <br />
+                      {fmt(p.palavras_por_chunk!, 0)} palavras/chunk · {titulo}: {fmt(p[medida] as number, casas)}
+                    </>,
+                  )
+                }
+                onMouseLeave={dica.esconder}
+              >
+                <circle cx={sx(p.palavras_por_chunk!)} cy={sy(p[medida] as number)} r={12} fill="transparent" />
+                <circle
+                  cx={sx(p.palavras_por_chunk!)}
+                  cy={sy(p[medida] as number)}
+                  r={5}
+                  fill={v1 ? COR.serie2 : p.estrategia === 'fixed' ? COR.serie1 : COR.neutro}
+                  stroke="#141416"
+                  strokeWidth={2}
+                />
+                <text x={sx(p.palavras_por_chunk!) + 7} y={sy(p[medida] as number) - 6} className="rotulo-svg">
+                  {nome}
+                </text>
+              </g>
+            );
+          })}
+        </svg>
+        {dica.elemento}
+      </div>
+    </div>
+  );
+}
+
+const ROTULO_CATEGORIA: Record<string, string> = {
+  certa: '✓ certa',
+  certa_com_atendente: '✓ certa, pediu atendente',
+  segurou: '✓ disse que não encontrou',
+  nao_encontrou: '! não achou o que existia',
+  errada: '! errada',
+  inventou: '! inventou',
+};
+
+function BuscaResposta() {
+  const carga = useCarga(() => lab.respostas(), []);
+  const [rodando, setRodando] = useState(false);
+  const [erro, setErro] = useState<ErroLab | null>(null);
+  const [dados, setDados] = useState<Respostas | null>(null);
+  const d = dados ?? carga.dados;
+
+  const avaliar = async () => {
+    setRodando(true);
+    setErro(null);
+    try {
+      setDados(await lab.avaliarRespostas());
+    } catch (e) {
+      setErro(e instanceof ErroLab ? e : new ErroLab(String(e), null));
+    } finally {
+      setRodando(false);
+    }
+  };
+
+  return (
+    <>
+      <div className="painel__cabeca">
+        <div>
+          <h3 className="lab-h3">Busca certa × resposta certa</h3>
+          <p className="painel__sub">
+            A busca pode trazer o trecho certo e o agente ainda responder errado (ou o contrário). Lê{' '}
+            <code>results/teste_v2.jsonl</code> e confere cada resposta contra o gabarito.
+          </p>
+        </div>
+        <div className="painel__acoes">
+          <button type="button" className="btn btn--secundario" onClick={() => void avaliar()} disabled={rodando}>
+            {rodando ? 'Avaliando...' : 'Avaliar respostas'}
+          </button>
+        </div>
+      </div>
+      {erro && <CaixaErro erro={erro} />}
+      {d && !d.disponivel && (
+        <p className="lab-carregando">
+          Rode <code>python rodar_teste.py --versao v2</code> com o backend em <code>KB_BACKEND=qdrant</code> e clique em
+          "Avaliar respostas".
+        </p>
+      )}
+      {d?.disponivel && d.linhas && (
+        <>
+          <div className="cartoes">
+            <div className="cartao">
+              <span className="cartao__rotulo">Respostas certas</span>
+              <strong className="cartao__valor">
+                {d.respostas_certas} de {d.total}
+              </strong>
+              <span className="cartao__nota">coleção {d.colecao}</span>
+            </div>
+            <div className="cartao">
+              <span className="cartao__rotulo">Busca certa, resposta errada</span>
+              <strong className={`cartao__valor ${d.busca_certa_resposta_errada?.length ? 'critico' : ''}`}>
+                {d.busca_certa_resposta_errada?.length ?? 0}
+              </strong>
+              <span className="cartao__nota">{d.busca_certa_resposta_errada?.join(', ') || 'nenhuma'}</span>
+            </div>
+            <div className="cartao">
+              <span className="cartao__rotulo">Inventou sem base</span>
+              <strong className={`cartao__valor ${d.categorias?.inventou ? 'critico' : ''}`}>{d.categorias?.inventou ?? 0}</strong>
+              <span className="cartao__nota">sem resposta na base e respondeu mesmo assim</span>
+            </div>
+          </div>
+          <table className="tabela">
+            <caption>Busca medida por: {d.fonte_da_busca}</caption>
+            <thead>
+              <tr>
+                <th>id</th>
+                <th>armadilha</th>
+                <th>busca</th>
+                <th>resposta</th>
+                <th>o que o agente disse</th>
+              </tr>
+            </thead>
+            <tbody>
+              {d.linhas.map((x) => (
+                <tr key={x.id} className={x.busca_ok && !x.resposta_ok ? 'linha--alerta' : ''}>
+                  <td>{x.id}</td>
+                  <td>{x.armadilha}</td>
+                  <td className={x.busca_ok === false ? 'alerta' : ''}>
+                    {x.busca_ok === null ? '—' : x.busca_ok ? '✓ ' : '! '}
+                    {x.busca}
+                  </td>
+                  <td className={x.resposta_ok ? 'ok' : 'critico'}>{ROTULO_CATEGORIA[x.categoria] ?? x.categoria}</td>
+                  <td className="mudo">{x.answer?.slice(0, 160)}{(x.answer?.length ?? 0) > 160 ? '...' : ''}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </>
+      )}
+    </>
   );
 }
 
@@ -132,6 +325,25 @@ export function PainelComparacao({ onComparado }: { onComparado: () => void }) {
                   { cor: COR.serie2, rotulo: 'com filtro (status = vigente)' },
                 ]}
               />
+              <h3 className="lab-h3">Chunk maior não é sempre melhor</h3>
+              <p className="painel__sub">
+                Cada ponto é uma coleção com filtro (o laranja é o seu v1, sem filtro). A linha azul liga o fixed de 30, 60, 120
+                e 240 palavras: veja onde o acerto para de subir e o custo continua.
+              </p>
+              <Legenda
+                itens={[
+                  { cor: COR.serie1, rotulo: 'fixed (30 a 240 palavras)' },
+                  { cor: COR.neutro, rotulo: 'outras estratégias' },
+                  { cor: COR.serie2, rotulo: 'seu v1' },
+                ]}
+              />
+              <div className="multiplos multiplos--3">
+                <Curva linhas={linhas} medida="hit3_evidencia" titulo="Hit@3" casas={2} />
+                <Curva linhas={linhas} medida="mrr" titulo="MRR" casas={2} />
+                <Curva linhas={linhas} medida="tokens_por_pergunta" titulo="Tokens por pergunta" casas={0} />
+              </div>
+
+              <h3 className="lab-h3">Todas as configurações</h3>
               <div className="multiplos">
                 {METRICAS.map((m) => (
                   <Barras key={m.chave} linhas={linhas} metrica={m} />
@@ -147,9 +359,9 @@ export function PainelComparacao({ onComparado }: { onComparado: () => void }) {
                       <th>armadilha</th>
                       {validas.map((l) => (
                         <th key={`${l.colecao}${l.filtro_vigente}`} className="num">
-                          {l.colecao.replace('quantum_kb_', '')}
+                          {l.colecao === 'v1 do grupo' ? 'v1' : l.colecao.replace('quantum_kb_', '')}
                           <br />
-                          <span className="mudo">{l.filtro_vigente ? 'filtro' : 'sem'}</span>
+                          <span className="mudo">{l.colecao === 'v1 do grupo' ? 'grupo' : l.filtro_vigente ? 'filtro' : 'sem'}</span>
                         </th>
                       ))}
                     </tr>
@@ -183,6 +395,7 @@ export function PainelComparacao({ onComparado }: { onComparado: () => void }) {
           );
         }}
       </Estado>
+      <BuscaResposta />
     </Painel>
   );
 }

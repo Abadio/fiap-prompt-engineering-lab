@@ -143,14 +143,22 @@ def progresso() -> dict:
     passos.append(_passo("l2p2b", "Lab 2 · Parte 2", "Parent-child (opcional)",
                          "todo" if _todo(chunkers.parent_child) else "ok", "chunkers.parent_child()"))
 
-    # Lab 2 · Parte 3: comparação gravada
+    # Lab 2 · Parte 3: comparação gravada e respostas avaliadas
     arquivo = RESULTADOS / "comparacao_chunking.json"
     if arquivo.exists():
         gerado = json.loads(arquivo.read_text(encoding="utf-8")).get("gerado_em", "")
         passos.append(_passo("l2p3", "Lab 2 · Parte 3", "Comparar estratégias", "ok", f"Gerado em {gerado}"))
     else:
         passos.append(_passo("l2p3", "Lab 2 · Parte 3", "Comparar estratégias", "pendente",
-                             "Rode a comparação (painel Comparação) ou python comparar.py"))
+                             "Varredura no painel Indexar e depois Rodar comparação"))
+    avaliacao = RESULTADOS / "avaliacao_respostas.json"
+    if avaliacao.exists():
+        d = json.loads(avaliacao.read_text(encoding="utf-8"))
+        passos.append(_passo("l2p3b", "Lab 2 · Parte 3", "Busca × resposta", "ok",
+                             f"{d['respostas_certas']} de {d['total']} respostas certas"))
+    else:
+        passos.append(_passo("l2p3b", "Lab 2 · Parte 3", "Busca × resposta", "pendente",
+                             "rodar_teste.py --versao v2 e depois Avaliar respostas"))
 
     return {
         "config": {
@@ -470,7 +478,7 @@ def busca(p: ParametrosBusca) -> dict:
 def calibracao(colecao: str = config.QDRANT_COLECAO) -> dict:
     import calibrar
 
-    perguntas = metricas.carregar_perguntas()
+    perguntas = metricas.carregar_perguntas(incluir_grupo=True, avisar=False)
     aviso = None
     with _trava:
         kb_qdrant = _qdrant()
@@ -526,10 +534,10 @@ def comparar_agora(p: ParametrosComparar) -> dict:
     with _trava:
         kb_qdrant = _qdrant()
         existentes = set(_colecoes(kb_qdrant))
-        alvo = [c for c in (p.colecoes or comparar.PADRAO) if c in existentes]
+        alvo = [c for c in dict.fromkeys(p.colecoes or comparar.PADRAO) if c in existentes]
         if not alvo:
             raise HTTPException(404, "Nenhuma coleção para comparar. Indexe, por exemplo, quantum_kb_fixed e quantum_kb_structural.")
-        dados = comparar.executar(alvo, metricas.carregar_perguntas())
+        dados = comparar.executar(alvo, metricas.carregar_perguntas(incluir_grupo=True, avisar=False))
     return {"disponivel": True, **dados}
 
 
@@ -564,4 +572,76 @@ def indexar_agora(p: ParametrosIndexar) -> dict:
 
 @router.get("/perguntas")
 def perguntas() -> list[dict]:
-    return [{k: q[k] for k in ("id", "pergunta", "armadilha", "tem_resposta")} for q in metricas.carregar_perguntas()]
+    return [{k: q[k] for k in ("id", "pergunta", "armadilha", "tem_resposta")}
+            for q in metricas.carregar_perguntas(incluir_grupo=True, avisar=False)]
+
+
+@router.post("/varredura")
+def varredura_agora() -> list[dict]:
+    """Indexa todas as coleções que a comparação usa (indexar.py --varredura)."""
+    import indexar
+
+    with _trava:
+        _qdrant()
+        return indexar.varredura()
+
+
+# ---------------------------------------------------------------- abertura: Raio-X do v1 e embeddings
+
+
+@router.get("/raio-x")
+def raio_x_do_v1() -> dict:
+    """O v1 do grupo (kb.trechos da Aula 02) sobre a base atualizada, em memória e sem filtro."""
+    try:
+        import raio_x
+    except ImportError as erro:
+        raise HTTPException(503, f"Dependências ausentes ({erro.name}). Rode: pip install -r requirements-lab3.txt")
+    try:
+        return raio_x.raio_x(metricas.carregar_perguntas(incluir_grupo=True, avisar=False))
+    except NotImplementedError as erro:
+        raise HTTPException(501, f"O v1 do grupo ainda não está completo ({erro}). O Raio-X usa o kb.trechos() da Aula 02.")
+    except FileNotFoundError as erro:
+        raise HTTPException(422, str(erro))
+
+
+class ParametrosEmbeddings(BaseModel):
+    a: str = Field(min_length=1, max_length=1000)
+    b: str = Field(min_length=1, max_length=1000)
+
+
+@router.get("/embeddings/exemplos")
+def exemplos_embeddings() -> list[dict]:
+    import embeddings
+
+    return [{"a": a, "b": b} for a, b in embeddings.EXEMPLOS]
+
+
+@router.post("/embeddings")
+def comparar_embeddings(p: ParametrosEmbeddings) -> dict:
+    try:
+        import embeddings
+
+        return embeddings.comparar_textos(p.a, p.b)
+    except ImportError as erro:
+        raise HTTPException(503, f"Dependências ausentes ({erro.name}). Rode: pip install -r requirements-lab2.txt")
+
+
+# ---------------------------------------------------------------- busca × resposta
+
+
+@router.get("/respostas")
+def respostas() -> dict:
+    arquivo = RESULTADOS / "avaliacao_respostas.json"
+    if not arquivo.exists():
+        return {"disponivel": False}
+    return {"disponivel": True, **json.loads(arquivo.read_text(encoding="utf-8"))}
+
+
+@router.post("/respostas")
+def avaliar_respostas_agora() -> dict:
+    import avaliar_respostas
+
+    try:
+        return {"disponivel": True, **avaliar_respostas.executar()}
+    except (FileNotFoundError, ValueError) as erro:
+        raise HTTPException(422, str(erro))

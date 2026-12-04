@@ -749,3 +749,46 @@ mark {
     margin-left: 0;
   }
 }
+
+/* ---------------------------------------------------------------- aula 03: abertura e lab 2 */
+.multiplos--3 {
+  grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+}
+
+.linha--alerta {
+  background: var(--danger-bg);
+}
+
+.varredura {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 16px;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  padding: 12px 14px;
+  margin: 6px 0 14px;
+  font-size: 14px;
+}
+
+.varredura p {
+  font-size: 13px;
+  margin-top: 2px;
+}
+
+.legenda-divergente {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--muted);
+  margin: 8px 0;
+}
+
+.legenda-divergente__barra {
+  width: 120px;
+  height: 10px;
+  border-radius: 3px;
+  background: linear-gradient(90deg, #e66767, #383835, #3987e5);
+}

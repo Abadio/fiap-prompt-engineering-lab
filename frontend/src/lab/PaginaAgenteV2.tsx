@@ -6,13 +6,17 @@ import { PainelBusca } from './PainelBusca';
 import { PainelCalibracao } from './PainelCalibracao';
 import { PainelChunking } from './PainelChunking';
 import { PainelComparacao } from './PainelComparacao';
+import { PainelEmbeddings } from './PainelEmbeddings';
 import { PainelIndexar } from './PainelIndexar';
 import { PainelMapa } from './PainelMapa';
 import { PainelQualidade } from './PainelQualidade';
+import { PainelRaioX } from './PainelRaioX';
 import { CaixaErro, Selo } from './ui';
 import './lab.css';
 
 const ABAS = [
+  { id: 'raio-x', lab: 'Abertura', rotulo: 'Raio-X do v1' },
+  { id: 'embeddings', lab: 'Abertura', rotulo: 'Embeddings' },
   { id: 'indexar', lab: 'Lab 1', rotulo: 'Indexar' },
   { id: 'banco', lab: 'Lab 1', rotulo: 'Banco vetorial' },
   { id: 'mapa', lab: 'Lab 1', rotulo: 'Mapa' },
@@ -27,7 +31,7 @@ type Aba = (typeof ABAS)[number]['id'];
 
 function abaDaUrl(): Aba {
   const pedida = window.location.hash.split('/')[2];
-  return (ABAS.find((a) => a.id === pedida)?.id ?? 'indexar') as Aba;
+  return (ABAS.find((a) => a.id === pedida)?.id ?? 'raio-x') as Aba;
 }
 
 export function PaginaAgenteV2() {
@@ -104,6 +108,8 @@ export function PaginaAgenteV2() {
             ))}
           </nav>
 
+          {aba === 'raio-x' && <PainelRaioX />}
+          {aba === 'embeddings' && <PainelEmbeddings />}
           {aba === 'indexar' && <PainelIndexar onIndexado={atualizar} />}
           {aba === 'banco' && <PainelBanco colecoes={colecoes} />}
           {aba === 'mapa' && <PainelMapa colecoes={colecoes.dados} padrao={padrao} />}

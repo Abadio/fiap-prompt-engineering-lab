@@ -44,6 +44,21 @@ export function PainelIndexar({ onIndexado }: { onIndexado: () => void }) {
     }
   };
 
+  const [varrendo, setVarrendo] = useState(false);
+  const [varredura, setVarredura] = useState<{ colecao: string; estrategia: string; depois?: number; erro?: string }[] | null>(null);
+  const varrer = async () => {
+    setVarrendo(true);
+    setErro(null);
+    try {
+      setVarredura(await lab.varredura());
+      onIndexado();
+    } catch (e) {
+      setErro(e instanceof ErroLab ? e : new ErroLab(String(e), null));
+    } finally {
+      setVarrendo(false);
+    }
+  };
+
   const ultimo = historico[0];
   return (
     <Painel
@@ -117,6 +132,33 @@ export function PainelIndexar({ onIndexado }: { onIndexado: () => void }) {
           {rodando ? 'Indexando...' : 'Indexar'}
         </button>
       </div>
+
+      <div className="varredura">
+        <div>
+          <strong>Varredura do Lab 2</strong>
+          <p className="mudo">
+            Recria as coleções da comparação: o corte do v1, fixed com 30, 60, 120 e 240 palavras, fixed com overlap, recursive,
+            structural e parent_child. Leva cerca de 1 minuto.
+          </p>
+        </div>
+        <button type="button" className="btn btn--secundario" onClick={() => void varrer()} disabled={varrendo || rodando}>
+          {varrendo ? 'Indexando a varredura...' : 'Rodar a varredura'}
+        </button>
+      </div>
+      {varredura && (
+        <table className="tabela">
+          <caption>Varredura</caption>
+          <tbody>
+            {varredura.map((v) => (
+              <tr key={v.colecao}>
+                <td>{v.colecao}</td>
+                <td>{v.estrategia}</td>
+                <td className={v.erro ? 'alerta' : 'num'}>{v.erro ? `pulada: ${v.erro}` : `${v.depois} pontos`}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
 
       {erro && <CaixaErro erro={erro} />}
 

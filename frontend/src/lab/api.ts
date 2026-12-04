@@ -148,6 +148,7 @@ export interface LinhaComparacao {
   estrategia?: string;
   filtro_vigente: boolean;
   chunks?: number;
+  palavras_por_chunk?: number;
   hit3_evidencia?: number;
   mrr?: number;
   tokens_por_pergunta?: number;
@@ -172,6 +173,60 @@ export interface ResultadoIndexar {
   segundos: number;
   antes: number;
   depois: number;
+}
+
+export interface RaioX {
+  k: number;
+  limiar: number;
+  trechos: number;
+  hit: number;
+  com_resposta: number;
+  com_substituido: number;
+  sem_resposta: number;
+  sem_resposta_passam: number;
+  linhas: {
+    id: string;
+    pergunta: string;
+    armadilha: string;
+    tem_resposta: boolean;
+    score: number;
+    posicao: number | null;
+    substituido_em: number | null;
+    passa_limiar: boolean;
+    top: { doc: string; secao: string; versao: string; status: string; score: number; texto: string }[];
+  }[];
+}
+
+export interface Embeddings {
+  modelo: string;
+  dimensao: number;
+  norma: number;
+  cosseno_passagens: number;
+  cosseno_pergunta: number;
+  vetor_a: number[];
+  vetor_b: number[];
+}
+
+export interface Respostas {
+  disponivel: boolean;
+  colecao?: string;
+  fonte_da_busca?: string;
+  total?: number;
+  respostas_certas?: number;
+  categorias?: Record<string, number>;
+  busca_certa_resposta_errada?: string[];
+  linhas?: {
+    id: string;
+    armadilha: string;
+    pergunta: string;
+    tem_resposta: boolean;
+    busca_ok: boolean | null;
+    busca: string;
+    categoria: string;
+    resposta_ok: boolean;
+    needs_human: boolean;
+    answer: string;
+  }[];
 }
 
 export interface Pergunta {
@@ -254,6 +309,12 @@ export const lab = {
   comparar: (colecoes?: string[]) => post<Comparacao>('/comparar', { colecoes: colecoes ?? null }),
   indexar: (corpo: Record<string, unknown>) => post<ResultadoIndexar>('/indexar', corpo),
   perguntas: () => pedir<Pergunta[]>('/perguntas'),
+  varredura: () => post<(ResultadoIndexar | { estrategia: string; colecao: string; erro: string })[]>('/varredura', {}),
+  raioX: () => pedir<RaioX>('/raio-x'),
+  exemplosEmbeddings: () => pedir<{ a: string; b: string }[]>('/embeddings/exemplos'),
+  embeddings: (a: string, b: string) => post<Embeddings>('/embeddings', { a, b }),
+  respostas: () => pedir<Respostas>('/respostas'),
+  avaliarRespostas: () => post<Respostas>('/respostas', {}),
 };
 
 export interface Carga<T> {
