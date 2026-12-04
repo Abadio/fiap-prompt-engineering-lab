@@ -105,20 +105,14 @@ def progresso() -> dict:
         falta = [f for f, fn in (("criar_colecao", kq.criar_colecao), ("indexar", kq.indexar)) if _todo(fn)]
         passos.append(_passo("l1p1", "Lab 1 · Parte 1", "Indexação", "todo", "Falta: kb_qdrant." + ", kb_qdrant.".join(falta), "indexar"))
     else:
-        try:
-            with _trava:
-                kb_qdrant = _qdrant()
-                existe = kb_qdrant.cliente().collection_exists(config.QDRANT_COLECAO)
-                n = kb_qdrant.contar(config.QDRANT_COLECAO) if existe else 0
-            passos.append(_passo("l1p1", "Lab 1 · Parte 1", "Indexação", "ok" if n else "pendente",
-                                 f"{n} pontos em {config.QDRANT_COLECAO}" if n else f"Indexe a coleção {config.QDRANT_COLECAO}",
-                                 "indexar"))
-        except HTTPException as erro:
-            passos.append(_passo("l1p1", "Lab 1 · Parte 1", "Indexação", "erro", erro.detail, "indexar"))
+        passos.append(_passo("l1p1", "Lab 1 · Parte 1", "Indexação", *_checar(_verificar_indexacao), "indexar"))
 
     # Lab 1 · Parte 2: busca com filtro integrado
-    passos.append(_passo("l1p2", "Lab 1 · Parte 2", "Busca com filtro", "todo" if _todo(kq.buscar) else "ok",
-                         "kb_qdrant.buscar(): embedding da pergunta, filtro status = vigente e query_points", "busca"))
+    if _todo(kq.buscar):
+        passos.append(_passo("l1p2", "Lab 1 · Parte 2", "Busca com filtro", "todo",
+                             "kb_qdrant.buscar(): embedding da pergunta, filtro status = vigente e query_points", "busca"))
+    else:
+        passos.append(_passo("l1p2", "Lab 1 · Parte 2", "Busca com filtro", *_checar(_verificar_busca), "busca"))
 
     # Lab 1 · Parte 3: prompt v2 e o agent.py do grupo ligado ao v2
     falta = []
@@ -129,15 +123,8 @@ def progresso() -> dict:
     passos.append(_passo("l1p3", "Lab 1 · Parte 3", "Prompt e agente v2", "todo" if falta else "ok",
                          "Falta: " + "; ".join(falta) if falta else f"KB_BACKEND={config.KB_BACKEND}", "busca"))
 
-    # Lab 1 · Parte 4: perguntas do grupo e limiar escolhido
-    perguntas = json.loads(metricas.PERGUNTAS_V2.read_text(encoding="utf-8"))
-    vazias = sum(not p.get("pergunta", "").strip() for p in perguntas)
-    escolhido = config.KB_LIMIAR != 0.80
-    passos.append(_passo("l1p4", "Lab 1 · Parte 4", "Calibração",
-                         "ok" if escolhido and not vazias else "pendente",
-                         f"KB_TOP_K={config.KB_TOP_K}, KB_LIMIAR={config.KB_LIMIAR:.2f}"
-                         + (" (o padrão)" if not escolhido else "")
-                         + (f" · {vazias} pergunta(s) do grupo em branco" if vazias else ""), "calibracao"))
+    # Lab 1 · Parte 4: perguntas do grupo válidas e calibração registrada
+    passos.append(_passo("l1p4", "Lab 1 · Parte 4", "Calibração", *_verificar_calibracao(), "calibracao"))
 
     # Lab 2 · Parte 2: structural (parent_child é desafio opcional e não entra no stepper)
     opcional = "" if _todo(chunkers.parent_child) else " · desafio parent_child feito"
@@ -151,9 +138,12 @@ def progresso() -> dict:
 
     # Lab 2 · Parte 3: métricas e comparação gravada
     arquivo = RESULTADOS / "comparacao_chunking.json"
+    erro_medir = None if _todo(comparar.medir) else _verificar_medir(comparar)
     if _todo(comparar.medir):
         passos.append(_passo("l2p3", "Lab 2 · Parte 3", "Comparação", "todo",
                              "comparar.medir(): Hit@3, MRR, tokens e desatualizados de uma pergunta", "comparacao"))
+    elif erro_medir:
+        passos.append(_passo("l2p3", "Lab 2 · Parte 3", "Comparação", "erro", erro_medir, "comparacao"))
     elif arquivo.exists():
         gerado = json.loads(arquivo.read_text(encoding="utf-8")).get("gerado_em", "")
         passos.append(_passo("l2p3", "Lab 2 · Parte 3", "Comparação", "ok", f"Gerado em {gerado}", "comparacao"))
@@ -182,6 +172,121 @@ def progresso() -> dict:
         },
         "passos": passos,
     }
+
+
+# ---------------------------------------------------------------- checagens: verde = funciona
+
+
+def _checar(verificacao) -> tuple[str, str]:
+    """Roda uma verificação que usa o Qdrant e traduz exceções em (status, detalhe)."""
+    try:
+        with _trava:
+            return verificacao(_qdrant())
+    except HTTPException as erro:
+        return "erro", erro.detail
+    except NotImplementedError as erro:
+        return "todo", str(erro)
+    except Exception as erro:  # é o código do grupo: o erro vira a mensagem da etapa
+        return "erro", f"{type(erro).__name__}: {erro}"
+
+
+def _verificar_indexacao(kb_qdrant) -> tuple[str, str]:
+    """Coleção 384/cosseno, payload completo, ID uuid5 da chave e o modelo certo em cada ponto."""
+    import uuid
+
+    colecao = config.QDRANT_COLECAO
+    cl = kb_qdrant.cliente()
+    if not cl.collection_exists(colecao) or not kb_qdrant.contar(colecao):
+        return "pendente", f"Código pronto. Indexe a coleção {colecao} (painel Indexar ou indexar.py)."
+    vetores = cl.get_collection(colecao).config.params.vectors
+    distancia = str(getattr(vetores.distance, "value", vetores.distance))
+    if vetores.size != kb_qdrant.DIMENSAO or distancia.lower() != "cosine":
+        return "erro", f"A coleção tem {vetores.size} dimensões e distância {distancia}: o esperado é {kb_qdrant.DIMENSAO} e cosseno."
+    amostra, _ = cl.scroll(colecao, limit=20, with_payload=True, with_vectors=False)
+    for p in amostra:
+        faltam = [c for c in kb_qdrant.CAMPOS_PAYLOAD if c not in p.payload]
+        if faltam:
+            return "erro", f"O payload do ponto {p.id} não tem: {', '.join(faltam)}."
+        d = p.payload
+        chave = f'{d["doc"]}|{d["versao"]}|{d["secao"]}|{d["estrategia"]}|{d["posicao"]}'
+        if str(p.id) != str(uuid.uuid5(kb_qdrant.NAMESPACE, chave)):
+            return "erro", "O ID não é o uuid5 da chave doc|versao|secao|estrategia|posicao: reindexar duplicaria os pontos."
+        if d.get("modelo_embedding") != config.EMBEDDING_MODEL:
+            return "erro", f"O payload diz modelo_embedding={d.get('modelo_embedding')!r}, mas o modelo é {config.EMBEDDING_MODEL}."
+    return "ok", f"{kb_qdrant.contar(colecao)} pontos em {colecao}: 384/cosseno, payload completo e ID estável."
+
+
+def _verificar_busca(kb_qdrant) -> tuple[str, str]:
+    """Com filtro: k trechos, todos vigentes, em ordem de score. Sem filtro: a versão antiga aparece."""
+    colecao = config.QDRANT_COLECAO
+    if not kb_qdrant.cliente().collection_exists(colecao):
+        return "pendente", f"Código pronto. Indexe a coleção {colecao} para testar a busca."
+    pergunta = "Quantos dias eu tenho para devolver um produto por arrependimento?"
+    com = kb_qdrant.buscar(pergunta, k=3, filtro_vigente=True, colecao=colecao)
+    if len(com) != 3:
+        return "erro", f"Com filtro, a busca devolveu {len(com)} trechos em vez de 3: o filtro está fora do query_points?"
+    if any("score" not in t or "status" not in t for t in com):
+        return "erro", "Cada item precisa do payload e do \"score\"."
+    if any(t["status"] != "vigente" for t in com):
+        return "erro", "Com filtro, veio um trecho substituído: o filtro status = vigente não está funcionando."
+    if [t["score"] for t in com] != sorted((t["score"] for t in com), reverse=True):
+        return "erro", "Os trechos não vêm do maior para o menor score."
+    sem = kb_qdrant.buscar(pergunta, k=10, filtro_vigente=False, colecao=colecao)
+    if not any(t["status"] != "vigente" for t in sem):
+        return "erro", "Com filtro_vigente=False, a versão antiga também sumiu: o filtro deve valer só quando pedido."
+    if com[0]["score"] < 0.5:
+        return "erro", f"O score do 1º trecho é {com[0]['score']:.2f}: os prefixos query:/passage: ou a normalização estão certos?"
+    return "ok", f"Com filtro, 3 trechos vigentes (1º: {com[0]['doc']} v{com[0]['versao']} · {com[0]['secao']}); sem filtro, a versão antiga aparece."
+
+
+def _verificar_calibracao() -> tuple[str, str]:
+    """As perguntas do grupo (q14, q15) estão completas e a calibração foi rodada na coleção do agente."""
+    import chunkers
+
+    perguntas = {p["id"]: p for p in json.loads(metricas.PERGUNTAS_V2.read_text(encoding="utf-8"))}
+    secoes = chunkers.secoes()
+    problemas = []
+    for id_ in ("q14", "q15"):
+        p = perguntas.get(id_, {})
+        if not p.get("pergunta", "").strip():
+            problemas.append(f"{id_} em branco")
+        elif p.get("tem_resposta"):
+            ok = any(s["doc"] == p.get("doc_esperado") and s["secao"] == p.get("secao_esperada")
+                     and metricas.normalizar(p.get("evidencia", "")) in metricas.normalizar(s["texto"])
+                     for s in secoes) and p.get("evidencia", "").strip()
+            if not ok:
+                problemas.append(f"{id_}: a evidência não está, literal, em {p.get('doc_esperado')} · {p.get('secao_esperada')}")
+    if problemas:
+        return "pendente", "Perguntas do grupo: " + "; ".join(problemas) + "."
+    registro = RESULTADOS / "calibracao.json"
+    if not registro.exists():
+        return "pendente", "Rode a calibração (python calibrar.py ou o painel Calibração) e escolha KB_TOP_K e KB_LIMIAR no .env."
+    r = json.loads(registro.read_text(encoding="utf-8"))
+    return "ok", (f"Calibrado em {r['gerado_em']} ({r['colecao']}): sugerido {r['limiar_sugerido']}, "
+                  f"escolhido no .env KB_LIMIAR={config.KB_LIMIAR:.2f}, KB_TOP_K={config.KB_TOP_K}. Justifique no README.")
+
+
+def _verificar_medir(comparar) -> str | None:
+    """Roda o medir() do grupo num caso de teste com resposta conhecida. None = certo."""
+    pergunta = {"id": "t", "tem_resposta": True, "doc_esperado": "a.md", "secao_esperada": "1.1",
+                "evidencia": "trinta dias", "armadilha": "versao"}
+    resultados = [
+        {"doc": "a.md", "secao": "1.1", "texto": "O prazo é de sete dias.", "status": "substituido", "score": 0.9},
+        {"doc": "a.md", "secao": "1.1", "texto": "O prazo é de trinta dias corridos.", "status": "vigente", "score": 0.8},
+        {"doc": "b.md", "secao": "2.1", "texto": "Outro assunto.", "status": "vigente", "score": 0.7},
+        {"doc": "b.md", "secao": "2.2", "texto": "Fora do top-3.", "status": "vigente", "score": 0.6},
+    ]
+    esperado = {"posicao": 2, "hit3": True, "rr": 0.5,
+                "tokens": metricas.tokens([r["texto"] for r in resultados[:3]]), "desatualizados": 1}
+    try:
+        obtido = comparar.medir(resultados, pergunta)
+    except Exception as erro:
+        return f"medir() falhou no caso de teste: {type(erro).__name__}: {erro}"
+    errados = [f"{k}={obtido.get(k)!r} (esperado {v!r})" for k, v in esperado.items()
+               if not (obtido.get(k) == v or (isinstance(v, float) and abs(float(obtido.get(k) or 0) - v) < 1e-9))]
+    if errados:
+        return ("Caso de teste: evidência na 2ª posição, 1 substituído no top-3. medir() devolveu " + ", ".join(errados) + ".")
+    return None
 
 
 def _ligacao_agente() -> list[str]:
@@ -511,6 +616,8 @@ def calibracao(colecao: str = config.QDRANT_COLECAO) -> dict:
     com = [i["score"] for i in itens if i["tem_resposta"]]
     sem = [i["score"] for i in itens if not i["tem_resposta"]]
     hits = {k: sum(1 for i in itens if i["tem_resposta"] and i["posicao"] and i["posicao"] <= k) for k in (1, 3, 5)}
+    if com and sem and colecao == config.QDRANT_COLECAO:
+        calibrar.registrar(colecao, filtro, com, sem, hits, calibrar.melhor_limiar(com, sem))
     return {
         "colecao": colecao, "filtro": filtro, "aviso": aviso, "itens": itens,
         "limiar_atual": config.KB_LIMIAR, "top_k": config.KB_TOP_K,

@@ -13,7 +13,9 @@ Uso (pare o uvicorn antes: o Qdrant local só aceita um processo por vez):
 """
 
 import argparse
+import json
 import sys
+from datetime import datetime
 from pathlib import Path
 
 import config
@@ -21,6 +23,18 @@ import kb_qdrant
 import metricas
 
 KS = (1, 3, 5)
+REGISTRO = metricas.BASE_DIR / "results" / "calibracao.json"
+
+
+def registrar(colecao: str, filtro: bool, com: list[float], sem: list[float], hits: dict, sugerido: float | None) -> None:
+    """Grava a calibração em results/calibracao.json: é o que a página usa para marcar a etapa."""
+    REGISTRO.parent.mkdir(parents=True, exist_ok=True)
+    REGISTRO.write_text(json.dumps({
+        "gerado_em": datetime.now().strftime("%Y-%m-%d %H:%M"), "colecao": colecao, "filtro": filtro,
+        "com_resposta": len(com), "sem_resposta": len(sem), "hits": hits,
+        "limiar_sugerido": round(sugerido, 3) if sugerido is not None else None,
+        "kb_limiar": config.KB_LIMIAR, "kb_top_k": config.KB_TOP_K,
+    }, ensure_ascii=False, indent=1), encoding="utf-8")
 
 
 def erros(limiar: float, com: list[float], sem: list[float]) -> tuple[int, int]:
@@ -95,6 +109,7 @@ def main() -> int:
         print("\nSem perguntas sem resposta: não dá para calibrar o limiar. Acrescente algumas.")
         return 0
     limiar = melhor_limiar(com, sem)
+    registrar(args.colecao, not args.sem_filtro, com, sem, hits, limiar)
     fn, fp = erros(limiar, com, sem)
     fn_atual, fp_atual = erros(config.KB_LIMIAR, com, sem)
     print(f"\nFaixas: com resposta {min(com):.3f} a {max(com):.3f} · sem resposta {min(sem):.3f} a {max(sem):.3f}")
