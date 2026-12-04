@@ -51,7 +51,7 @@ export function PainelRaioX() {
                   <strong className={`cartao__valor ${r.sem_resposta_passam ? 'alerta' : ''}`}>
                     {r.sem_resposta_passam} de {r.sem_resposta}
                   </strong>
-                  <span className="cartao__nota">o limiar {fmt(r.limiar, 2)} da Aula 02 não diz "não encontrei"</span>
+                  <span className="cartao__nota">com o KB_LIMIAR={fmt(r.limiar, 2)} do seu .env, o agente não diz "não encontrei"</span>
                 </div>
               </div>
 

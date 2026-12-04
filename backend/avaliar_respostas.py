@@ -28,13 +28,17 @@ SAIDA = RESULTADOS / "avaliacao_respostas"
 CERTAS = {"certa", "certa_com_atendente", "segurou"}
 
 
-def _busca_da_comparacao(colecao: str) -> dict[str, int | None] | None:
+def _busca_da_comparacao(colecao: str) -> dict[str, dict] | None:
+    """Por pergunta: a posição do chunk certo e o score do 1º trecho, na coleção do agente com filtro."""
     arquivo = RESULTADOS / "comparacao_chunking.json"
     if not arquivo.exists():
         return None
     dados = json.loads(arquivo.read_text(encoding="utf-8"))
     linha = next((r for r in dados["resultados"] if r["colecao"] == colecao and r.get("filtro_vigente") and "perguntas" in r), None)
-    return {p["id"]: p["posicao_evidencia"] for p in linha["perguntas"]} if linha else None
+    if not linha:
+        return None
+    return {p["id"]: {"posicao": p["posicao_evidencia"], "score": p["top3"][0]["score"] if p["top3"] else None}
+            for p in linha["perguntas"]}
 
 
 def executar(teste: Path = RESULTADOS / "teste_v2.jsonl", saida: Path = SAIDA) -> dict:
@@ -51,9 +55,10 @@ def executar(teste: Path = RESULTADOS / "teste_v2.jsonl", saida: Path = SAIDA) -
         categoria = metricas.avaliar_resposta(r.get("answer") or "", bool(r.get("needs_human")), p)
         if not p["tem_resposta"]:
             busca_ok = None
-            origem = "—"
+            score = (busca or {}).get(p["id"], {}).get("score")
+            origem = f"sem resposta; 1º trecho parecido com score {score:.3f}" if score else "sem resposta na base"
         elif busca and p["id"] in busca:
-            pos = busca[p["id"]]
+            pos = busca[p["id"]]["posicao"]
             busca_ok = bool(pos and pos <= config.KB_TOP_K)
             origem = f"posição {pos}" if pos else "fora do top-10"
         else:
@@ -121,7 +126,11 @@ def main() -> int:
         if n:
             print(f"  {c:<20} {n}  {metricas.CATEGORIAS[c]}")
     print(f"\nBusca certa e resposta errada: {', '.join(d['busca_certa_resposta_errada']) or 'nenhuma'}")
-    print("É aqui que mora a lição da aula: achar o trecho certo não garante a resposta certa.")
+    inventadas = [x for x in d["linhas"] if x["categoria"] == "inventou"]
+    if d["busca_certa_resposta_errada"]:
+        print("Achar o trecho certo não garantiu a resposta certa: leia essas respostas e decida a camada que falhou.")
+    for x in inventadas:
+        print(f"{x['id']}: {x['busca']}, e o agente respondeu mesmo assim. Similaridade alta não é evidência.")
     print(f"\nGravado em {SAIDA.with_suffix('.md')} e {SAIDA.with_suffix('.json').name}")
     return 0
 

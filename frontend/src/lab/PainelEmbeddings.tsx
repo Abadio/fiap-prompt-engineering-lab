@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { ErroLab, lab, type Embeddings, useCarga } from './api';
 import { CaixaErro, Painel, fmt, useDica } from './ui';
 
@@ -62,6 +62,12 @@ export function PainelEmbeddings() {
       setRodando(false);
     }
   };
+
+  // Abre já com o exemplo da aula calculado: "30 dias" × "7 dias".
+  useEffect(() => {
+    void comparar();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const max = r ? Math.max(...r.vetor_a.map(Math.abs), ...r.vetor_b.map(Math.abs)) : 1;
   return (

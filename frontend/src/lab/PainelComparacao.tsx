@@ -76,53 +76,63 @@ function Barras({ linhas, metrica }: { linhas: LinhaComparacao[]; metrica: (type
 
 const LC = 340;
 const AC = 220;
-const MC = { esq: 44, dir: 16, topo: 14, base: 36 };
+const MC = { esq: 44, dir: 44, topo: 14, base: 36 };
 
-/** Uma medida contra o tamanho médio do chunk. Um gráfico por medida: nunca dois eixos y. */
+/** Uma medida contra o tamanho médio do chunk. Um gráfico por medida: nunca dois eixos y.
+ * Só a família fixed (a linha), o structural e o v1: os demais ficam nas barras abaixo. */
 function Curva({ linhas, medida, titulo, casas }: { linhas: LinhaComparacao[]; medida: 'mrr' | 'hit3_evidencia' | 'tokens_por_pergunta'; titulo: string; casas: number }) {
   const dica = useDica();
-  const pontos = linhas.filter((l) => !l.erro && l.palavras_por_chunk !== undefined && (l.filtro_vigente || l.colecao === 'v1 do grupo'));
+  const naCurva = (l: LinhaComparacao) =>
+    l.colecao === 'v1 do grupo' ||
+    (l.filtro_vigente && (l.colecao === 'quantum_kb_structural' || (l.estrategia === 'fixed' && l.colecao !== 'quantum_kb_fixed15')));
+  const pontos = linhas.filter((l) => !l.erro && l.palavras_por_chunk !== undefined && naCurva(l));
   if (pontos.length === 0) return null;
+  const valor = (p: LinhaComparacao) => p[medida] as number;
   const xs = pontos.map((p) => p.palavras_por_chunk!);
-  const ys = pontos.map((p) => p[medida] as number);
-  const [x0, x1] = [0, Math.max(...xs) * 1.08];
-  const [y0, y1] = medida === 'tokens_por_pergunta' ? [0, Math.max(...ys) * 1.1] : [Math.max(0, Math.min(...ys) - 0.1), 1];
-  const sx = (x: number) => MC.esq + ((x - x0) / (x1 - x0)) * (LC - MC.esq - MC.dir);
-  const sy = (y: number) => AC - MC.base - ((y - y0) / (y1 - y0 || 1)) * (AC - MC.topo - MC.base);
-  const fixos = pontos.filter((p) => p.estrategia === 'fixed' && p.colecao !== 'quantum_kb_fixed15').sort((a, b) => a.palavras_por_chunk! - b.palavras_por_chunk!);
-  const marcas = Array.from({ length: 5 }, (_, i) => y0 + ((y1 - y0) * i) / 4);
+  const tokens = medida === 'tokens_por_pergunta';
+  const passoY = tokens ? 250 : 0.25;
+  const y1 = tokens ? Math.ceil(Math.max(...pontos.map(valor)) / passoY) * passoY : 1;
+  const x1 = Math.ceil((Math.max(...xs) * 1.05) / 50) * 50;
+  const sx = (x: number) => MC.esq + (x / x1) * (LC - MC.esq - MC.dir);
+  const sy = (y: number) => AC - MC.base - (y / y1) * (AC - MC.topo - MC.base);
+  const fixos = pontos.filter((p) => p.estrategia === 'fixed').sort((a, b) => a.palavras_por_chunk! - b.palavras_por_chunk!);
+  const marcasY = Array.from({ length: Math.round(y1 / passoY) + 1 }, (_, i) => i * passoY);
+  const marcasX = Array.from({ length: x1 / 50 + 1 }, (_, i) => i * 50).filter((t) => t % 100 === 0);
+  const rotulo = (p: LinhaComparacao) =>
+    p.colecao === 'v1 do grupo' ? 'v1' : p.colecao === 'quantum_kb_structural' ? 'structural' : `${Math.round(p.palavras_por_chunk!)} pal.`;
   return (
     <div className="multiplo">
       <h4>{titulo}</h4>
       <div className="grafico">
         <svg viewBox={`0 0 ${LC} ${AC}`} role="img" aria-label={`${titulo} por tamanho do chunk`}>
-          {marcas.map((m) => (
+          {marcasY.map((m) => (
             <g key={m}>
               <line x1={MC.esq} x2={LC - MC.dir} y1={sy(m)} y2={sy(m)} stroke={COR.grade} />
               <text x={MC.esq - 6} y={sy(m) + 4} textAnchor="end" className="eixo-svg">
-                {fmt(m, casas)}
+                {fmt(m, tokens ? 0 : 2)}
               </text>
             </g>
           ))}
-          {[0, 100, 200, 300].filter((t) => t <= x1).map((t) => (
+          {marcasX.map((t) => (
             <text key={t} x={sx(t)} y={AC - MC.base + 16} textAnchor="middle" className="eixo-svg">
               {t}
             </text>
           ))}
-          <text x={(LC + MC.esq) / 2} y={AC - 4} textAnchor="middle" className="eixo-svg">
+          <text x={(LC + MC.esq - MC.dir) / 2} y={AC - 4} textAnchor="middle" className="eixo-svg">
             palavras por chunk
           </text>
           {fixos.length > 1 && (
-            <polyline
-              points={fixos.map((p) => `${sx(p.palavras_por_chunk!)},${sy(p[medida] as number)}`).join(' ')}
-              fill="none"
-              stroke={COR.serie1}
-              strokeWidth={2}
-            />
+            <polyline points={fixos.map((p) => `${sx(p.palavras_por_chunk!)},${sy(valor(p))}`).join(' ')} fill="none" stroke={COR.serie1} strokeWidth={2} />
           )}
           {pontos.map((p) => {
             const v1 = p.colecao === 'v1 do grupo';
-            const nome = v1 ? 'v1' : p.colecao.replace('quantum_kb_', '').replace('quantum_kb', 'agente');
+            const estrutural = p.colecao === 'quantum_kb_structural';
+            const x = sx(p.palavras_por_chunk!);
+            const y = sy(valor(p));
+            // v1 e structural ficam perto: um rótulo à esquerda, outro à direita.
+            const ancora = v1 ? 'end' : 'start';
+            const dx = v1 ? -9 : 9;
+            const dy = estrutural ? (tokens ? 16 : -8) : v1 ? 14 : -8;
             return (
               <g
                 key={p.colecao}
@@ -132,23 +142,16 @@ function Curva({ linhas, medida, titulo, casas }: { linhas: LinhaComparacao[]; m
                     <>
                       <strong>{p.colecao}</strong> {v1 ? '(sem filtro)' : '(com filtro)'}
                       <br />
-                      {fmt(p.palavras_por_chunk!, 0)} palavras/chunk · {titulo}: {fmt(p[medida] as number, casas)}
+                      {fmt(p.palavras_por_chunk!, 0)} palavras/chunk · {titulo}: {fmt(valor(p), casas)}
                     </>,
                   )
                 }
                 onMouseLeave={dica.esconder}
               >
-                <circle cx={sx(p.palavras_por_chunk!)} cy={sy(p[medida] as number)} r={12} fill="transparent" />
-                <circle
-                  cx={sx(p.palavras_por_chunk!)}
-                  cy={sy(p[medida] as number)}
-                  r={5}
-                  fill={v1 ? COR.serie2 : p.estrategia === 'fixed' ? COR.serie1 : COR.neutro}
-                  stroke="#141416"
-                  strokeWidth={2}
-                />
-                <text x={sx(p.palavras_por_chunk!) + 7} y={sy(p[medida] as number) - 6} className="rotulo-svg">
-                  {nome}
+                <circle cx={x} cy={y} r={12} fill="transparent" />
+                <circle cx={x} cy={y} r={5} fill={v1 ? COR.serie2 : estrutural ? COR.texto : COR.serie1} stroke="#141416" strokeWidth={2} />
+                <text x={x + dx} y={y + dy} textAnchor={ancora} className="rotulo-svg">
+                  {rotulo(p)}
                 </text>
               </g>
             );
@@ -327,14 +330,14 @@ export function PainelComparacao({ onComparado }: { onComparado: () => void }) {
               />
               <h3 className="lab-h3">Chunk maior não é sempre melhor</h3>
               <p className="painel__sub">
-                Cada ponto é uma coleção com filtro (o laranja é o seu v1, sem filtro). A linha azul liga o fixed de 30, 60, 120
-                e 240 palavras: veja onde o acerto para de subir e o custo continua.
+                A linha azul é o mesmo corte fixo com chunks cada vez maiores: veja onde o acerto para de subir enquanto o custo
+                continua. Compare com o structural, que respeita as seções. As outras estratégias estão nas barras abaixo.
               </p>
               <Legenda
                 itens={[
-                  { cor: COR.serie1, rotulo: 'fixed (30 a 240 palavras)' },
-                  { cor: COR.neutro, rotulo: 'outras estratégias' },
-                  { cor: COR.serie2, rotulo: 'seu v1' },
+                  { cor: COR.serie1, rotulo: 'fixed com 30, 60, 120 e 240 palavras' },
+                  { cor: COR.texto, rotulo: 'structural' },
+                  { cor: COR.serie2, rotulo: 'seu v1 (sem filtro)' },
                 ]}
               />
               <div className="multiplos multiplos--3">

@@ -8,11 +8,13 @@ Duas fontes de perguntas:
 Um chunk "acerta" uma pergunta da v2 quando é do doc esperado e contém a evidência exigida. Comparar
 pela evidência, e não pela seção, vale para qualquer estratégia de chunking: um chunk fixo pode
 começar numa seção e terminar em outra. As perguntas do grupo não têm evidência: acerta o chunk do
-doc esperado que começa na seção esperada.
+doc esperado que começa na seção esperada ou que traz o título dela ("3.1 Direito de arrependimento..."),
+para não punir os cortes que não respeitam seções.
 """
 
 import json
 import sys
+from functools import lru_cache
 from pathlib import Path
 
 BASE_DIR = Path(__file__).resolve().parent
@@ -70,7 +72,19 @@ def acerta(chunk: dict, pergunta: dict) -> bool:
         return False
     if pergunta.get("evidencia"):
         return normalizar(pergunta["evidencia"]) in normalizar(contexto(chunk))
-    return chunk.get("secao") == pergunta.get("secao_esperada")  # pergunta do grupo: só doc e seção
+    # Pergunta do grupo: só doc e seção. Vale o chunk que começa na seção ou que traz o título dela.
+    secao = pergunta.get("secao_esperada", "")
+    if chunk.get("secao") == secao:
+        return True
+    titulo = _titulos().get((pergunta["doc_esperado"], secao))
+    return bool(titulo) and normalizar(f"{secao} {titulo}") in normalizar(contexto(chunk))
+
+
+@lru_cache(maxsize=1)
+def _titulos() -> dict[tuple[str, str], str]:
+    import chunkers
+
+    return {(s["doc"], s["secao"]): s["titulo"] for s in chunkers.secoes() if s["status"] == "vigente"}
 
 
 def posicao(resultados: list[dict], pergunta: dict) -> int | None:
