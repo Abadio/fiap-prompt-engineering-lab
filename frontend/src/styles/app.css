@@ -187,6 +187,10 @@ textarea {
   color: var(--text);
 }
 
+a.btn--ancora {
+  text-decoration: none;
+}
+
 .btn--secundario:hover {
   border-color: var(--subtle);
 }
