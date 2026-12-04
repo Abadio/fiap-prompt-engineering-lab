@@ -1,7 +1,12 @@
-"""Roda as seis perguntas do teste do Lab 2 contra o backend e grava results/teste_v1.jsonl.
+"""Roda as perguntas de teste contra o backend e grava results/teste_<versao>.jsonl.
+
+  --versao v1 (padrão): as seis perguntas do teste do Lab 2 da Aula 02.
+  --versao v2: as mesmas seis e as de perguntas_teste_v2.json (Aula 03), com a armadilha e a
+               fonte esperada de cada uma. Suba o backend com KB_BACKEND=qdrant.
 
 Com o backend no ar (uvicorn main:app --port 8000):
     python rodar_teste.py
+    python rodar_teste.py --versao v2
     python rodar_teste.py --url http://localhost:8000 --saida results/teste_v1.jsonl
 """
 
@@ -26,18 +31,33 @@ PERGUNTAS = [
 ]
 
 
+def perguntas_v2() -> list[dict]:
+    """As seis do v1 e as preenchidas de perguntas_teste_v2.json, sem repetir."""
+    v2 = json.loads((BASE_DIR / "perguntas_teste_v2.json").read_text(encoding="utf-8"))
+    v2 = [p for p in v2 if p.get("pergunta", "").strip()]
+    textos = {p["pergunta"] for p in v2}
+    v1 = [{"id": f"v1-{i}", "pergunta": p} for i, p in enumerate(PERGUNTAS, start=1) if p not in textos]
+    return v1 + v2
+
+
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Teste do agente v1")
+    parser = argparse.ArgumentParser(description="Teste do agente v1 ou v2")
     parser.add_argument("--url", default="http://localhost:8000")
-    parser.add_argument("--saida", type=Path, default=BASE_DIR / "results" / "teste_v1.jsonl")
+    parser.add_argument("--versao", choices=["v1", "v2"], default="v1")
+    parser.add_argument("--saida", type=Path, help="padrão: results/teste_<versao>.jsonl")
     args = parser.parse_args()
+    args.saida = args.saida or BASE_DIR / "results" / f"teste_{args.versao}.jsonl"
+    perguntas = perguntas_v2() if args.versao == "v2" else [{"pergunta": p} for p in PERGUNTAS]
+    if args.versao == "v2":
+        print("Agente v2: o backend precisa estar com KB_BACKEND=qdrant no .env.\n")
 
     url = args.url.rstrip("/") + "/api/chat"
     session_id = f"teste-{uuid.uuid4()}"
     args.saida.parent.mkdir(parents=True, exist_ok=True)
 
     with httpx.Client(timeout=60.0) as cliente, open(args.saida, "w", encoding="utf-8") as saida:
-        for i, pergunta in enumerate(PERGUNTAS, start=1):
+        for i, item in enumerate(perguntas, start=1):
+            pergunta = item["pergunta"]
             inicio = time.perf_counter()
             try:
                 resp = cliente.post(url, json={"session_id": session_id, "message": pergunta})
@@ -52,6 +72,7 @@ def main() -> int:
             dados = resp.json()
 
             registro = {
+                **{k: v for k, v in item.items() if k != "pergunta"},  # id, armadilha, esperado (v2)
                 "pergunta": pergunta,
                 "answer": dados.get("answer"),
                 "sources": dados.get("sources", []),
@@ -63,7 +84,8 @@ def main() -> int:
 
             fontes = ", ".join(f"{s['doc']} · {s['secao']}" for s in registro["sources"]) or "sem fontes"
             humano = "  [needs_human]" if registro["needs_human"] else ""
-            print(f"{i}. [{registro['intent']}] {pergunta}  ({latencia_ms} ms){humano}")
+            armadilha = f" ({item['armadilha']})" if item.get("armadilha") else ""
+            print(f"{i}. [{registro['intent']}]{armadilha} {pergunta}  ({latencia_ms} ms){humano}")
             print(f"   {registro['answer']}")
             print(f"   fontes: {fontes}\n")
 
