@@ -254,11 +254,15 @@ def gerar(estrategia: str, pastas: list[Path] | None = None, **params) -> list[d
     return chunks
 
 
+def parametros_aceitos(estrategia: str) -> tuple[str, ...]:
+    """Os parâmetros que cada estratégia aceita."""
+    return {"fixed": ("n", "overlap"), "recursive": ("max_palavras",), "structural": ("max_palavras",),
+            "parent_child": ("max_filho",)}.get(APELIDOS.get(estrategia, estrategia), ())
+
+
 def parametros(args: argparse.Namespace, estrategia: str) -> dict:
     """Escolhe, entre os argumentos da linha de comando, os que a estratégia aceita."""
-    estrategia = APELIDOS.get(estrategia, estrategia)
-    nomes = {"fixed": ("n", "overlap"), "recursive": ("max_palavras",), "structural": ("max_palavras",),
-             "parent_child": ("max_filho",)}.get(estrategia, ())
+    nomes = parametros_aceitos(estrategia)
     return {nome: getattr(args, nome) for nome in nomes if getattr(args, nome, None) is not None}
 
 
@@ -297,21 +301,17 @@ def _resumo(args: argparse.Namespace) -> int:
     return 0
 
 
-def _teste(_: argparse.Namespace) -> int:
-    """Confere o structural() contra as regras do Lab 2 · Parte 2."""
-    try:
-        chunks = gerar("structural", max_palavras=120)
-    except NotImplementedError as erro:
-        print(f"FALHOU  structural() ainda não implementado. {erro}")
-        return 1
+def verificar_structural() -> tuple[list[tuple[bool, str]], int]:
+    """Confere o structural() contra as regras do Lab 2 · Parte 2. Devolve (checagens, nº de chunks).
 
+    Lança NotImplementedError enquanto o structural() for TODO.
+    """
+    chunks = gerar("structural", max_palavras=120)
     secs = secoes()
-    falhas = 0
+    checagens: list[tuple[bool, str]] = []
 
     def checar(ok: bool, mensagem: str) -> None:
-        nonlocal falhas
-        falhas += not ok
-        print(f"{'ok    ' if ok else 'FALHOU'}  {mensagem}")
+        checagens.append((bool(ok), mensagem))
 
     checar(all(c["texto"].startswith(c["caminho"] + "\n") for c in chunks),
            "todo chunk começa pelo caminho de títulos (doc › seção) seguido de quebra de linha")
@@ -326,7 +326,19 @@ def _teste(_: argparse.Namespace) -> int:
                f'({len(s["texto"].split())} palavras) virou {len(partes)} chunks com o mesmo título')
     checar(" ".join(corpos).split() == " ".join(s["texto"] for s in secs).split(),
            "nenhuma palavra das seções se perdeu nem se repetiu")
-    print(f"\n{len(chunks)} chunks de {len(secs)} seções.", "Tudo certo." if not falhas else f"{falhas} falha(s).")
+    return checagens, len(chunks)
+
+
+def _teste(_: argparse.Namespace) -> int:
+    try:
+        checagens, n = verificar_structural()
+    except NotImplementedError as erro:
+        print(f"FALHOU  structural() ainda não implementado. {erro}")
+        return 1
+    for ok, mensagem in checagens:
+        print(f"{'ok    ' if ok else 'FALHOU'}  {mensagem}")
+    falhas = sum(not ok for ok, _ in checagens)
+    print(f"\n{n} chunks de {len(secoes())} seções.", "Tudo certo." if not falhas else f"{falhas} falha(s).")
     return 1 if falhas else 0
 
 

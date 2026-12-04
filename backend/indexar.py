@@ -23,6 +23,28 @@ import config
 import kb_qdrant
 
 
+def executar(estrategia: str, colecao: str, recriar: bool = False, pastas=None, **params) -> dict:
+    """Gera os chunks e grava na coleção. Usado pelo CLI e pelo botão Indexar da página Agente v2."""
+    estrategia = chunkers.APELIDOS.get(estrategia, estrategia)
+    chunks = chunkers.gerar(estrategia, pastas=pastas, **params)
+    if not chunks:
+        raise FileNotFoundError(f"Nenhum quantum_*.md em {config.DATASET_DIR}. Rode antes: python baixar_kb.py")
+    kb_qdrant.criar_colecao(colecao, recriar=recriar)
+    antes = kb_qdrant.contar(colecao)
+    inicio = time.perf_counter()
+    enviados = kb_qdrant.indexar(chunks, colecao)
+    return {
+        "estrategia": chunkers.rotulo(estrategia, params),
+        "colecao": colecao,
+        "chunks": len(chunks),
+        "substituidos": sum(c["status"] != "vigente" for c in chunks),
+        "enviados": enviados,
+        "segundos": round(time.perf_counter() - inicio, 1),
+        "antes": antes,
+        "depois": kb_qdrant.contar(colecao),
+    }
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="Indexa os chunks da base no Qdrant")
     chunkers.adicionar_argumentos(parser)
@@ -34,15 +56,10 @@ def main() -> int:
     pastas = [config.DATASET_DIR] if args.sem_fixtures else None
 
     try:
-        chunks = chunkers.gerar(estrategia, pastas=pastas, **chunkers.parametros(args, estrategia))
-        if not chunks:
-            print(f"Nenhum quantum_*.md em {config.DATASET_DIR}. Rode antes: python baixar_kb.py")
-            return 1
-        kb_qdrant.criar_colecao(args.colecao, recriar=args.recriar)
-        antes = kb_qdrant.contar(args.colecao)
-        inicio = time.perf_counter()
-        enviados = kb_qdrant.indexar(chunks, args.colecao)
-        depois = kb_qdrant.contar(args.colecao)
+        r = executar(estrategia, args.colecao, args.recriar, pastas, **chunkers.parametros(args, estrategia))
+    except FileNotFoundError as erro:
+        print(erro)
+        return 1
     except NotImplementedError as erro:
         print(f"Ainda não implementado. {erro}")
         if estrategia == "structural":
@@ -55,16 +72,15 @@ def main() -> int:
             return 1
         raise
 
-    substituidos = sum(c["status"] != "vigente" for c in chunks)
     destino = config.QDRANT_URL or config.QDRANT_PATH
-    print(f"Estratégia {chunkers.rotulo(estrategia, chunkers.parametros(args, estrategia))}")
-    print(f"  chunks gerados:      {len(chunks)} ({substituidos} de versões substituídas)")
-    print(f"  pontos enviados:     {enviados} em {time.perf_counter() - inicio:.1f} s")
-    print(f"  pontos na coleção:   {antes} antes -> {depois} depois  ({args.colecao} em {destino})")
-    if antes and antes == depois:
+    print(f"Estratégia {r['estrategia']}")
+    print(f"  chunks gerados:      {r['chunks']} ({r['substituidos']} de versões substituídas)")
+    print(f"  pontos enviados:     {r['enviados']} em {r['segundos']:.1f} s")
+    print(f"  pontos na coleção:   {r['antes']} antes -> {r['depois']} depois  ({args.colecao} em {destino})")
+    if r["antes"] and r["antes"] == r["depois"]:
         print("  Contagem igual à anterior: o upsert é idempotente.")
-    elif depois != len(chunks):
-        print(f"  Atenção: a coleção tem {depois} pontos para {len(chunks)} chunks."
+    elif r["depois"] != r["chunks"]:
+        print(f"  Atenção: a coleção tem {r['depois']} pontos para {r['chunks']} chunks."
               " Mudou a estratégia ou os parâmetros? Use --recriar.")
     return 0
 

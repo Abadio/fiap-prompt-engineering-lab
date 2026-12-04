@@ -147,9 +147,9 @@ def buscar(
         limit=k,
         with_payload=True,
     )
-    modelo = next((p.payload.get("modelo_embedding") for p in resposta.points), config.EMBEDDING_MODEL)
-    if modelo != config.EMBEDDING_MODEL:
-        raise RuntimeError(f"Coleção {colecao} indexada com {modelo}. Rode: python indexar.py --recriar")
+    usado = next((p.payload.get("modelo_embedding") for p in resposta.points), config.EMBEDDING_MODEL)
+    if usado != config.EMBEDDING_MODEL:
+        raise RuntimeError(f"Coleção {colecao} indexada com {usado}. Rode: python indexar.py --recriar")
     return [{**p.payload, "score": float(p.score)} for p in resposta.points]
 
 

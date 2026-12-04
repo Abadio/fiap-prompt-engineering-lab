@@ -40,6 +40,8 @@ PADRAO = [
     "quantum_kb_parent_child",
 ]
 
+SAIDA = metricas.BASE_DIR / "results" / "comparacao_chunking"
+
 
 def avaliar(colecao: str, perguntas: list[dict], filtro: bool) -> dict:
     linhas = []
@@ -134,7 +136,7 @@ def main() -> int:
     parser = argparse.ArgumentParser(description="Compara estratégias de chunking no Qdrant")
     parser.add_argument("--colecoes", nargs="+", help=f"padrão: as que existirem entre {', '.join(PADRAO)}")
     parser.add_argument("--arquivo", type=Path, default=metricas.PERGUNTAS_V2)
-    parser.add_argument("--saida", type=Path, default=metricas.BASE_DIR / "results" / "comparacao_chunking")
+    parser.add_argument("--saida", type=Path, default=SAIDA)
     args = parser.parse_args()
 
     perguntas = metricas.carregar_perguntas(args.arquivo)
@@ -156,30 +158,34 @@ def main() -> int:
         print("  python indexar.py --estrategia structural --colecao quantum_kb_structural")
         return 1
 
+    dados = executar(existentes, perguntas, args.saida, eco=True)
+    print(f"\nGravado em {args.saida.with_suffix('.md')} e {args.saida.with_suffix('.json').name}")
+    return 0 if dados else 1
+
+
+def executar(colecoes: list[str], perguntas: list[dict], saida: Path = SAIDA, eco: bool = False) -> dict:
+    """Avalia as coleções com e sem filtro e grava o .md e o .json. Usado pelo CLI e pela página Agente v2."""
     resultados = []
-    for colecao in existentes:
+    for colecao in colecoes:
         for filtro in (False, True):
             try:
                 r = avaliar(colecao, perguntas, filtro)
             except NotImplementedError as erro:
-                print(f"{colecao} · filtro: ainda não implementado. {erro}")
+                if eco:
+                    print(f"{colecao} · filtro: ainda não implementado. {erro}")
                 resultados.append({"colecao": colecao, "filtro_vigente": filtro, "erro": "filtro ainda é TODO"})
                 continue
             resultados.append(r)
-            print(f"{colecao:<26} {'com filtro' if filtro else 'sem filtro':<11} Hit@{K} {r['hit3_evidencia']:.2f}"
-                  f"  MRR {r['mrr']:.3f}  tokens {r['tokens_por_pergunta']:>4}  desatualizados {r['desatualizados_top3']}")
+            if eco:
+                print(f"{colecao:<26} {'com filtro' if filtro else 'sem filtro':<11} Hit@{K} {r['hit3_evidencia']:.2f}"
+                      f"  MRR {r['mrr']:.3f}  tokens {r['tokens_por_pergunta']:>4}  desatualizados {r['desatualizados_top3']}")
 
-    gerado_em = datetime.now().strftime("%Y-%m-%d %H:%M")
-    args.saida.parent.mkdir(parents=True, exist_ok=True)
-    md_path, json_path = args.saida.with_suffix(".md"), args.saida.with_suffix(".json")
-    md_path.write_text(markdown(resultados, perguntas, gerado_em), encoding="utf-8")
-    json_path.write_text(
-        json.dumps({"gerado_em": gerado_em, "k": K, "modelo": config.EMBEDDING_MODEL, "resultados": resultados},
-                   ensure_ascii=False, indent=1),
-        encoding="utf-8",
-    )
-    print(f"\nGravado em {md_path} e {json_path.name}")
-    return 0
+    dados = {"gerado_em": datetime.now().strftime("%Y-%m-%d %H:%M"), "k": K, "modelo": config.EMBEDDING_MODEL,
+             "resultados": resultados}
+    saida.parent.mkdir(parents=True, exist_ok=True)
+    saida.with_suffix(".md").write_text(markdown(resultados, perguntas, dados["gerado_em"]), encoding="utf-8")
+    saida.with_suffix(".json").write_text(json.dumps(dados, ensure_ascii=False, indent=1), encoding="utf-8")
+    return dados
 
 
 if __name__ == "__main__":
