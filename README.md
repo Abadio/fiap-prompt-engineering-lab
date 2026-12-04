@@ -986,6 +986,21 @@ pronta: não é exercício. Em cima, as etapas que o grupo desenvolve, cada uma 
 resultados, num menu lateral agrupado em Abertura, Lab 1 e Lab 2. Os botões dos painéis só
 executam o código do grupo.
 
+**Verde quer dizer que funciona, não só que o `raise` sumiu.** A cada "Verificar de novo", a página
+testa o código do grupo:
+
+| Etapa | Fica verde quando |
+|---|---|
+| Indexação | A coleção do agente tem 384 dimensões e cosseno, todo ponto tem o payload completo e o ID é o `uuid5` da chave |
+| Busca com filtro | Com filtro, vêm 3 trechos, todos vigentes e em ordem de score; sem filtro, a versão antiga aparece |
+| Prompt e agente v2 | O prompt v2 tem a regra de vigência, o `agent.py` usa o `kb_backend` e o `como_xml` manda `versao` e `status` |
+| Calibração | q14 e q15 estão completas (evidência literal na seção) e a calibração foi registrada em `results/calibracao.json` |
+| Chunking estrutural | O `structural()` passa nas checagens do `python chunkers.py teste` |
+| Comparação | O `medir()` acerta um caso de teste com resposta conhecida e o `comparar.py` gravou os resultados |
+| Busca × resposta | O `avaliar_respostas.py` gravou a avaliação |
+
+Quando uma etapa fica vermelha, a linha abaixo do stepper diz o que o teste encontrou.
+
 | Painel | O que mostra | Quando |
 |---|---|---|
 | **O que o seu grupo desenvolve** (topo) | As 7 etapas (indexação, busca, prompt e agente, calibração, chunking, comparação, busca × resposta) numa linha de círculos que ficam verdes quando a etapa funciona. Clicar numa etapa abre o guia dela: o que fazer, em que arquivos, por quê, o código para completar (com lacunas) e como testar | a aula toda |

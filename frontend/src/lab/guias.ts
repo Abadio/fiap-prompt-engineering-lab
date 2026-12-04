@@ -200,7 +200,11 @@ f'versao="{t.get("versao", "")}" status="{t.get("status", "vigente")}">'`,
       },
       { arquivo: 'backend/.env', legenda: 'Depois de calibrar:', trecho: 'KB_TOP_K=3\nKB_LIMIAR=0.xx' },
     ],
-    teste: { comando: 'python calibrar.py', espera: 'O histograma, o Hit@1/3/5 e o limiar sugerido com os erros que sobram de cada lado.' },
+    teste: {
+      comando: 'python calibrar.py',
+      espera:
+        'O histograma, o Hit@1/3/5 e o limiar sugerido com os erros que sobram de cada lado. A calibração fica registrada em results/calibracao.json (o painel Calibração também registra) e a etapa fica verde.',
+    },
     painel: { aba: 'calibracao', rotulo: 'Calibração' },
   },
   {

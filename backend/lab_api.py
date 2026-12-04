@@ -202,8 +202,8 @@ def _verificar_indexacao(kb_qdrant) -> tuple[str, str]:
     distancia = str(getattr(vetores.distance, "value", vetores.distance))
     if vetores.size != kb_qdrant.DIMENSAO or distancia.lower() != "cosine":
         return "erro", f"A coleção tem {vetores.size} dimensões e distância {distancia}: o esperado é {kb_qdrant.DIMENSAO} e cosseno."
-    amostra, _ = cl.scroll(colecao, limit=20, with_payload=True, with_vectors=False)
-    for p in amostra:
+    pontos, _ = cl.scroll(colecao, limit=10_000, with_payload=True, with_vectors=False)  # coleções pequenas: confere todos
+    for p in pontos:
         faltam = [c for c in kb_qdrant.CAMPOS_PAYLOAD if c not in p.payload]
         if faltam:
             return "erro", f"O payload do ponto {p.id} não tem: {', '.join(faltam)}."
