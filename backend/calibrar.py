@@ -1,6 +1,7 @@
 """Calibra KB_TOP_K e KB_LIMIAR do agente v2 (Aula 03 · Lab 1 · Parte 3).
 
-Roda kb_qdrant.buscar() em cada pergunta de perguntas_teste_v2.json (com e sem resposta) e mostra:
+Roda kb_qdrant.buscar() em cada pergunta de perguntas_teste_v2.json (com e sem resposta) e nas
+perguntas do grupo (perguntas_teste.json, da Aula 02) e mostra:
   - o score do melhor trecho de cada pergunta e a posição da evidência;
   - o histograma desses scores, separado em "com resposta" (#) e "sem resposta" (o);
   - Hit@1, Hit@3 e Hit@5;
@@ -45,7 +46,7 @@ def main() -> int:
     parser.add_argument("--sem-filtro", action="store_true", help="inclui trechos substituídos")
     args = parser.parse_args()
 
-    perguntas = metricas.carregar_perguntas(args.arquivo)
+    perguntas = metricas.carregar_perguntas(args.arquivo, incluir_grupo=True)
     print(f"Coleção {args.colecao} · {'sem filtro' if args.sem_filtro else 'status = vigente'}"
           f" · KB_TOP_K={config.KB_TOP_K} · KB_LIMIAR={config.KB_LIMIAR:.2f}\n")
 
@@ -100,7 +101,8 @@ def main() -> int:
     print(f"\nLimiar sugerido: {limiar:.3f}")
     print(f"  {fn} de {n} perguntas com resposta ficam abaixo (viram needs_human sem precisar)")
     print(f"  {fp} de {len(sem)} perguntas sem resposta ficam acima (vão ao LLM com trecho irrelevante)")
-    print(f"Limiar atual ({config.KB_LIMIAR:.2f}): {fn_atual} com resposta abaixo, {fp_atual} sem resposta acima")
+    print(f"Seu limiar atual ({config.KB_LIMIAR:.2f}, o da Aula 02 se o .env não mudou): "
+          f"{fn_atual} com resposta abaixo, {fp_atual} sem resposta acima")
 
     print("\nOutros cortes:   limiar   com resposta abaixo   sem resposta acima")
     for t in sorted({round(x, 2) for x in (config.KB_LIMIAR, limiar - 0.02, limiar, limiar + 0.02, limiar + 0.03)}):

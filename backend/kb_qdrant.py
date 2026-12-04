@@ -175,6 +175,7 @@ def _cli() -> int:
     p_buscar.add_argument("pergunta")
     p_buscar.add_argument("-k", type=int, default=None)
     p_buscar.add_argument("--sem-filtro", action="store_true", help="inclui trechos substituídos")
+    sub.add_parser("paridade", help="compara o top-3 do Qdrant com o top-3 do v1 do grupo (kb.buscar)")
     p_remover = sub.add_parser("remover", help="apaga os pontos de um documento")
     p_remover.add_argument("doc")
     p_remover.add_argument("--versao")
@@ -184,6 +185,8 @@ def _cli() -> int:
         if not cliente().collection_exists(args.colecao):
             print(f"A coleção {args.colecao} não existe. Rode: python indexar.py --colecao {args.colecao}")
             return 1
+        if args.comando == "paridade":
+            return _paridade(args.colecao)
         if args.comando == "info":
             return _info(args.colecao)
         if args.comando == "remover":
@@ -205,6 +208,34 @@ def _cli() -> int:
             print("A pasta do Qdrant está em uso por outro processo (o uvicorn?). Pare o servidor ou use QDRANT_URL.")
             return 1
         raise
+    return 0
+
+
+def _paridade(colecao: str) -> int:
+    """Lab 1 · Parte 1: indexada com o corte do v1, a coleção deve achar o que o v1 do grupo acha.
+
+    Compara o top-3 do kb.buscar() (o kb_index/ da Aula 02) com o top-3 vigente do Qdrant, sem filtro
+    (o filtro é a Parte 2): os substituídos ficam de fora, porque o v1 não os conhece.
+    """
+    import kb
+    import metricas
+
+    perguntas = metricas.perguntas_do_grupo() + metricas.carregar_perguntas(avisar=False)
+    iguais_top1 = iguais_top3 = 0
+    for p in perguntas:
+        v1 = [(t["doc"], t["secao"]) for t in kb.buscar(p["pergunta"], k=3)]
+        v2 = [(t["doc"], t["secao"]) for t in buscar(p["pergunta"], k=6, filtro_vigente=False, colecao=colecao)
+              if t["status"] == "vigente"][:3]
+        iguais_top1 += v1[:1] == v2[:1]
+        iguais_top3 += set(v1) == set(v2)
+        marca = "igual " if v1 == v2 else "difere"
+        print(f"{marca}  {p['id']}  v1: {', '.join(f'{d} · {s}' for d, s in v1)}")
+        if v1 != v2:
+            print(f"               v2: {', '.join(f'{d} · {s}' for d, s in v2)}")
+    n = len(perguntas)
+    print(f"\nMesmo top-1: {iguais_top1}/{n} · mesmo conjunto no top-3: {iguais_top3}/{n}")
+    print("Diferenças pequenas são normais: o texto que o seu kb.py manda para o embedding pode não ser igual ao")
+    print("do corte 'secao' (título + texto). Diferenças grandes indicam erro no payload ou na indexação.")
     return 0
 
 
