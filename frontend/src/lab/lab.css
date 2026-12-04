@@ -106,9 +106,31 @@ a.btn {
   display: inline-block;
 }
 
-/* ---------------------------------------------------------------- stepper do progresso */
-.stepper {
-  padding: 4px 0 0;
+/* ---------------------------------------------------------------- trilha: stepper + guia */
+.trilha {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 16px 20px 18px;
+}
+
+.trilha__cabeca {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  margin-bottom: 14px;
+}
+
+.trilha__cabeca h2 {
+  font-size: 15px;
+}
+
+.trilha__dica {
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+  font-size: 13px;
+  color: var(--text-2);
 }
 
 .stepper__lista {
@@ -129,9 +151,9 @@ a.btn {
 .etapa + .etapa::before {
   content: '';
   position: absolute;
-  top: 11px;
-  right: calc(50% + 15px);
-  left: calc(-50% + 15px);
+  top: 12px;
+  right: calc(50% + 16px);
+  left: calc(-50% + 16px);
   height: 2px;
   background: var(--border-2);
 }
@@ -140,40 +162,50 @@ a.btn {
   background: var(--success) !important;
 }
 
-.etapa a {
+.etapa button {
   display: flex;
   flex-direction: column;
   align-items: center;
   gap: 6px;
-  text-decoration: none;
+  width: 100%;
+  padding: 0 4px 4px;
+  background: none;
+  border: none;
   color: var(--subtle);
-  padding: 0 4px;
+  cursor: pointer;
 }
 
 .etapa__circulo {
   display: grid;
   place-items: center;
-  width: 24px;
-  height: 24px;
+  width: 26px;
+  height: 26px;
   border-radius: 50%;
   border: 2px solid var(--border-2);
-  background: var(--bg);
+  background: var(--surface);
   font-size: 11px;
   font-weight: 700;
   color: var(--subtle);
   font-variant-numeric: tabular-nums;
+  transition: box-shadow 0.15s;
 }
 
 .etapa__nome {
   font-size: 12px;
   line-height: 1.3;
+  border-bottom: 1px solid transparent;
 }
 
-.etapa a:hover .etapa__nome {
+.etapa button:hover .etapa__nome {
   color: var(--text);
 }
 
-.etapa--ok .etapa__circulo {
+.etapa button:hover .etapa__circulo {
+  border-color: var(--subtle);
+}
+
+.etapa--ok .etapa__circulo,
+.etapa--ok button:hover .etapa__circulo {
   background: var(--success);
   border-color: var(--success);
   color: var(--bg);
@@ -193,66 +225,221 @@ a.btn {
   color: var(--danger);
 }
 
-.etapa--atual .etapa__circulo {
-  box-shadow: 0 0 0 3px var(--pink-tint), 0 0 0 4px var(--pink-dark);
-}
-
 .etapa--atual .etapa__nome {
   color: var(--text);
   font-weight: 600;
 }
 
-.stepper__proximo {
-  margin-top: 12px;
-  font-size: 13px;
-  color: var(--text-2);
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 4px 6px;
-}
-
-.stepper__verificar {
-  margin-left: auto;
-}
-
-/* ---------------------------------------------------------------- abas */
-.abas {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px;
-  border-bottom: 1px solid var(--border);
-}
-
-.aba {
-  display: flex;
-  flex-direction: column;
-  padding: 8px 14px 10px;
-  color: var(--muted);
-  text-decoration: none;
-  border-bottom: 2px solid transparent;
-  margin-bottom: -1px;
-  font-size: 14px;
-}
-
-.aba:hover {
+.etapa--atual .etapa__circulo {
+  border-color: var(--pink);
   color: var(--text);
 }
 
-.aba--ativa {
+.etapa--aberta .etapa__circulo {
+  box-shadow: 0 0 0 4px var(--pink-tint), 0 0 0 5px var(--pink-dark);
+}
+
+.etapa--aberta .etapa__nome {
   color: var(--text);
   border-bottom-color: var(--pink);
 }
 
-.aba--grupo {
-  margin-left: 18px;
+/* O guia da etapa aberta */
+.guia {
+  margin-top: 16px;
+  padding-top: 16px;
+  border-top: 1px solid var(--border);
+  animation: guia-abre 0.18s ease-out;
 }
 
-.aba__lab {
-  font-size: 10px;
+@keyframes guia-abre {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+}
+
+.guia__cabeca {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.guia__etapa {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--pink-light);
+}
+
+.guia__cabeca h2 {
+  font-size: 18px;
+  margin-top: 2px;
+}
+
+.guia__objetivo {
+  color: var(--text-2);
+  margin-top: 4px;
+}
+
+.guia__situacao {
+  margin: 12px 0 4px;
+  padding: 8px 12px;
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+  border-left: 3px solid var(--faint);
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.guia__situacao strong {
+  color: var(--text);
+}
+
+.guia__situacao--ok {
+  border-left-color: var(--success);
+}
+
+.guia__situacao--pendente {
+  border-left-color: var(--warning);
+}
+
+.guia__situacao--erro {
+  border-left-color: var(--danger);
+}
+
+.guia__grade {
+  display: grid;
+  grid-template-columns: minmax(0, 5fr) minmax(0, 6fr);
+  gap: 8px 28px;
+}
+
+.guia h3 {
+  font-size: 13px;
+  margin: 16px 0 6px;
+  color: var(--text);
+}
+
+.guia p,
+.guia li {
+  font-size: 14px;
+  color: var(--text-2);
+}
+
+.guia__arquivos,
+.guia__passos {
+  margin: 0;
+  padding-left: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.guia__arquivos {
+  list-style: none;
+  padding-left: 0;
+}
+
+.guia__espera {
+  font-size: 13px;
+  color: var(--muted);
+  margin: 6px 0 12px;
+}
+
+.codigo {
+  margin: 0 0 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  overflow: hidden;
+}
+
+.codigo figcaption {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 10px;
+  background: var(--surface-2);
+  border-bottom: 1px solid var(--border);
+  font-size: 12px;
+}
+
+.codigo pre {
+  margin: 0;
+  padding: 10px 12px;
+  background: var(--bg);
+  overflow-x: auto;
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--text-2);
+}
+
+/* ---------------------------------------------------------------- resultados: menu lateral */
+.resultados {
+  display: grid;
+  grid-template-columns: 196px minmax(0, 1fr);
+  gap: 18px;
+  align-items: start;
+  scroll-margin-top: 12px;
+}
+
+.menu {
+  position: sticky;
+  top: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.menu__titulo {
+  display: block;
+  font-size: 11px;
   font-weight: 700;
   letter-spacing: 0.08em;
   text-transform: uppercase;
+  color: var(--subtle);
+  padding: 0 10px 6px;
+}
+
+.menu ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.menu__item {
+  display: flex;
+  flex-direction: column;
+  padding: 7px 10px;
+  border-left: 2px solid transparent;
+  border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
+  text-decoration: none;
+  color: var(--muted);
+}
+
+.menu__item:hover {
+  background: var(--surface);
+  color: var(--text);
+}
+
+.menu__item--ativo {
+  background: var(--surface);
+  border-left-color: var(--pink);
+  color: var(--text);
+}
+
+.menu__rotulo {
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.menu__descricao {
+  font-size: 12px;
   color: var(--subtle);
 }
 
@@ -755,6 +942,26 @@ mark {
     display: none;
   }
 
+  .guia__grade,
+  .resultados {
+    grid-template-columns: 1fr;
+  }
+
+  .menu {
+    position: static;
+    flex-direction: row;
+    overflow-x: auto;
+    gap: 12px;
+  }
+
+  .menu ul {
+    flex-direction: row;
+  }
+
+  .menu__descricao {
+    display: none;
+  }
+
   .divisao,
   .multiplos {
     grid-template-columns: 1fr;
@@ -776,9 +983,6 @@ mark {
     margin-left: 0;
   }
 
-  .aba--grupo {
-    margin-left: 0;
-  }
 }
 
 /* ---------------------------------------------------------------- aula 03: abertura e lab 2 */

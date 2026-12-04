@@ -981,11 +981,14 @@ As perguntas de `perguntas_teste_v2.json` caem em armadilhas que o v1 não enxer
 ### 17.1 Página "Agente v2" no front
 
 Abra http://localhost:5173/#/agente-v2 ou clique em **Agente v2** no cabeçalho do chat. Ela vem
-pronta: não é exercício. Ela mostra o que o grupo está construindo.
+pronta: não é exercício. Em cima, as etapas que o grupo desenvolve, cada uma com o seu guia
+(`?etapa=l1p2` na URL abre o guia de uma etapa, útil para mandar o link à turma). Embaixo, os
+resultados, num menu lateral agrupado em Abertura, Lab 1 e Lab 2. Os botões dos painéis só
+executam o código do grupo.
 
 | Painel | O que mostra | Quando |
 |---|---|---|
-| **Progresso do grupo** (topo) | Uma linha com as 7 etapas que o grupo desenvolve (indexação, busca, prompt e agente, calibração, chunking, comparação, busca × resposta). O círculo fica verde quando a etapa funciona; a linha de baixo diz o que falta | a aula toda |
+| **O que o seu grupo desenvolve** (topo) | As 7 etapas (indexação, busca, prompt e agente, calibração, chunking, comparação, busca × resposta) numa linha de círculos que ficam verdes quando a etapa funciona. Clicar numa etapa abre o guia dela: o que fazer, em que arquivos, por quê, o código para completar (com lacunas) e como testar | a aula toda |
 | **Raio-X do v1** | O seu v1 diante da base atualizada: o que acha, o que traz de velho, o que deixa passar | Abertura |
 | **Embeddings** | Dois textos, os 384 números de cada um e o cosseno entre eles | Abertura |
 | **Indexar** | O `indexar.py` com botões, e a varredura do Lab 2 | Lab 1 · Parte 1 e Lab 2 · Parte 2 |
