@@ -902,20 +902,41 @@ O v1 continua funcionando. Quem escolhe é o `KB_BACKEND` do `.env`:
 │   └── quantum_returns_v2.md  # fixture: versão 2.0 SUBSTITUÍDA da política de devolução
 ├── docs/
 │   └── aula03_diagnostico.md  # a base, as seções, as exceções e as quatro armadilhas
+├── frontend/src/lab/       # página "Agente v2" (seção 17.1)    completo
 └── backend/
     ├── requirements-lab3.txt  # qdrant-client
     ├── chunkers.py            # estratégias de chunking            TODO structural (Lab 2)
     ├── kb_qdrant.py           # coleção, indexar, buscar, remover  TODO upsert e filtro (Lab 1)
+    ├── kb_backend.py          # escolhe v1 ou v2 pelo KB_BACKEND   completo
+    ├── lab_api.py             # rotas /api/lab da página Agente v2 completo
     ├── indexar.py             # CLI de indexação                   completo
     ├── inspecionar.py         # mostra onde o chunking corta       completo
     ├── calibrar.py            # histograma, Hit@k e limiar         completo
     ├── comparar.py            # compara as estratégias             completo
     ├── metricas.py            # funções de avaliação               completo
     ├── perguntas_teste_v2.json  # 10 perguntas com armadilha       2 a preencher
-    └── prompts/agente_v2.md   # prompt do v2                       TODO regra de vigência
+    └── prompts/agente_v2.md   # prompt do v2                       TODO copiar a v1 + regra
 ```
 
+A Aula 03 **não mexe** nos arquivos que o grupo escreveu na Aula 02 (`agent.py`, `kb.py`,
+`router.py`, `quantum_client.py`, `prompts/agente_v1.md`). Os scripts novos leem os documentos e
+carregam o modelo por conta própria. A única ligação com o v1 é feita pelo grupo, no Lab 1 · Parte 2.
+
 ### Preparação (antes do Lab 1)
+
+Traga a Aula 03 para o repositório do grupo, a partir do agente v1 de vocês:
+
+```bash
+git checkout main                  # a branch com o v1 entregue
+git checkout -b aula03
+git remote add disciplina <url-do-repositório-da-disciplina>     # só na primeira vez
+git fetch disciplina
+git merge disciplina/aula03
+```
+
+O merge só acrescenta arquivos e muda poucas linhas de arquivos que vocês não editaram
+(`main.py`, `config.py`, `.env.example`, o front). Se o grupo mudou a linha `_DOC = re.compile(...)`
+do provedor mock em `llm_client.py`, resolva o conflito mantendo a versão da Aula 03.
 
 ```bash
 cd backend
@@ -936,6 +957,29 @@ structural      ainda não implementado. Aula 03 · Lab 2 · Parte 2: ...
 ```
 
 São 42 seções da base da API e 2 da fixture (`dataset_lab3/`), que tem `Status: substituido`.
+
+### 17.1 Página "Agente v2" no front
+
+O front ganhou uma página para **ver** o que o grupo está construindo. Abra
+http://localhost:5173/#/agente-v2 ou clique em **Agente v2** no cabeçalho do chat. Ela vem pronta:
+não é exercício.
+
+| Painel | O que mostra | Lab |
+|---|---|---|
+| **Progresso do grupo** (topo) | Cada parte dos labs: `TODO`, `falta rodar` ou `feito`. Fica verde conforme o grupo avança. | todos |
+| **Indexar** | O `indexar.py` com botões: estratégia, coleção, recriar. Mostra a contagem antes e depois (idempotência). | Lab 1 · Parte 1 |
+| **Banco vetorial** | Coleções, pontos, dimensão, distância, índices de payload e o payload de cada ponto, com filtros. | Lab 1 · Parte 1 |
+| **Mapa** | Os chunks em 2D (t-SNE). A versão substituída cai ao lado da vigente: é por isso que a busca as confunde. | Lab 1 · Parte 2 |
+| **Busca** | A mesma pergunta em duas coleções, com o filtro de vigência ligado ou desligado e a linha do limiar. | Lab 1 · Parte 2 |
+| **Calibração** | O histograma do `calibrar.py` com um controle de limiar: os erros de cada lado mudam enquanto você arrasta. | Lab 1 · Parte 3 |
+| **Chunking** | O documento como uma faixa, com os cortes de cada estratégia, as seções e o termo. É o `inspecionar.py`, visual. | Lab 2 · Partes 1 e 2 |
+| **Qualidade** | Tamanho dos chunks, chunks sem título, documentos sem `Status` e pares quase duplicados entre versões. | Lab 2 |
+| **Comparação** | As métricas do `comparar.py` em barras, com e sem filtro, e o botão para rodar a comparação. | Lab 2 · Parte 3 |
+
+> **A página e o terminal disputam o Qdrant local.** Quando a página consulta o Qdrant, o uvicorn
+> abre a pasta `qdrant_data/` e os scripts do terminal passam a dar "already accessed". Com o
+> servidor no ar, use os botões **Indexar** e **Rodar comparação agora** da página; para usar os
+> scripts, pare o uvicorn.
 
 ### As quatro armadilhas da base
 
@@ -1024,25 +1068,45 @@ Estratégia secao
 
    **Funcionou se**, sem a flag, nenhuma linha tem `[SUBSTITUÍDO]` e o 1º lugar é a v3.2 · 3.1.
 
-3. Escreva a regra 10 de `prompts/agente_v2.md` (é o `TODO` comentado no fim das regras). O filtro
-   é a primeira barreira; a regra no prompt é a segunda, para o caso de um trecho antigo escapar.
-   Mantenha as chaves `{ }` dobradas ([seção 7.2](#72-atenção-às-chaves--)) e apague o comentário.
+3. Monte o prompt v2. Copie o **seu** `agente_v1.md` para `prompts/agente_v2.md` (substitua o
+   arquivo, que hoje só tem um comentário `TODO`) e acrescente uma regra depois da última:
 
-4. Ligue o agente v2. No `backend/.env`:
+   - cada `<doc>` agora traz `versao` e `status`;
+   - use só trechos com `status="vigente"`;
+   - se houver versões conflitantes do mesmo documento, prefira a mais recente e avise o cliente.
 
-   ```env
-   KB_BACKEND=qdrant
+   O filtro é a primeira barreira; a regra no prompt é a segunda, para o caso de um trecho antigo
+   escapar. Mantenha as chaves `{ }` dobradas ([seção 7.2](#72-atenção-às-chaves--)). Não edite a v1.
+
+4. Ligue o agente v2 no **seu** `agent.py`. São três mudanças pequenas; o `kb_backend.py` decide
+   entre v1 e v2 pelo `KB_BACKEND`:
+
+   ```python
+   import kb_backend                                    # no topo, junto dos outros imports
+
+   # Etapa 2 · BUSCAR: troque kb.buscar(req.message, k=3) por
+   trechos = [t for t in kb_backend.buscar(req.message) if t["score"] >= LIMIAR]
+
+   # Etapa 4 · GERAR: troque PROMPT_PATH.read_text(...) por
+   modelo = kb_backend.prompt_path().read_text(encoding="utf-8")
    ```
 
-   Suba o uvicorn de novo. A Etapa 2 do `agent.py` já chama `kb_qdrant.buscar(..., filtro_vigente=True)`
-   quando `KB_BACKEND=qdrant`, e o `como_xml` já manda `versao` e `status` no `<doc>`:
+   E no `como_xml`, acrescente os dois atributos novos no `<doc>`:
 
-   ```
-   <doc id="quantum_returns.md" secao="3.1" score="0.92" versao="3.2" status="vigente">...</doc>
+   ```python
+   f'<doc id="{t["doc"]}" secao="{t["secao"]}" score="{t["score"]:.2f}" '
+   f'versao="{t.get("versao", "")}" status="{t.get("status", "vigente")}">'
    ```
 
-   Pergunte no chat "Quantos dias tenho para devolver por arrependimento?". A resposta tem que dizer
-   **30 dias**, com a fonte `quantum_returns.md · 3.1`.
+   Com `KB_BACKEND=memoria`, nada muda no comportamento do v1: o `kb_backend` chama o seu
+   `kb.buscar(..., k=3)` e usa o `agente_v1.md`.
+
+5. No `backend/.env`, ponha `KB_BACKEND=qdrant` e suba o uvicorn de novo. Pergunte no chat
+   "Quantos dias tenho para devolver por arrependimento?". A resposta tem que dizer **30 dias**,
+   com a fonte `quantum_returns.md · 3.1`.
+
+**Funcionou se** os cartões "Filtro de vigência", "Agente v2 ligado no agent.py" e "Prompt v2" da
+página Agente v2 estão verdes.
 
 ### Parte 3 · Calibrar top-k e limiar (15 min)
 
@@ -1245,7 +1309,8 @@ grep -rn "TODO \[Aula 03" backend --exclude-dir=.venv
 |---|---|---|---|
 | **Lab 1 · Parte 1** | `kb_qdrant.py` | `indexar()`: payload, ID `uuid5` e upsert | `python indexar.py --estrategia secao` duas vezes: mesma contagem |
 | **Lab 1 · Parte 2** | `kb_qdrant.py` | `buscar()`: filtro `status = vigente` no `query_points` | `python kb_qdrant.py buscar "..." --sem-filtro` × sem a flag |
-| | `prompts/agente_v2.md` | Regra 10: só trechos vigentes; versões em conflito | Chat com `KB_BACKEND=qdrant` |
+| | `prompts/agente_v2.md` | Copiar o seu `agente_v1.md` e acrescentar a regra de vigência | Chat com `KB_BACKEND=qdrant` |
+| | `agent.py` (do grupo) | Etapa 2 e 4 pelo `kb_backend`; `versao` e `status` no `como_xml` | Cartão "Agente v2 ligado" da página |
 | **Lab 1 · Parte 3** | `perguntas_teste_v2.json` | q11 e q12, do grupo | `python calibrar.py` |
 | | `.env` e README | `KB_TOP_K` e `KB_LIMIAR`, com a justificativa | `python calibrar.py` |
 | **Lab 2 · Parte 2** | `chunkers.py` | `structural()` | `python chunkers.py teste` |
@@ -1253,7 +1318,10 @@ grep -rn "TODO \[Aula 03" backend --exclude-dir=.venv
 | **Lab 2 · Parte 3** | README | Estratégia escolhida e o motivo | `python comparar.py` |
 
 Cada função com `TODO` lança `NotImplementedError` com a parte do lab, ex.:
-`Aula 03 · Lab 1 · Parte 2: aplique o filtro status = vigente em kb_qdrant.buscar()`.
+`Aula 03 · Lab 1 · Parte 2: aplique o filtro status = vigente em kb_qdrant.buscar()`. O prompt v2
+com o comentário `TODO` também: com `KB_BACKEND=qdrant`, `kb_backend.prompt_path()` lança o erro
+até o grupo escrever o prompt. A ligação no `agent.py` é do arquivo do grupo, então não tem
+`raise`: quem confere é o cartão da página Agente v2.
 
 ---
 
@@ -1270,6 +1338,10 @@ Cada função com `TODO` lança `NotImplementedError` com a parte do lab, ex.:
 | O substituído continua aparecendo com o filtro | O filtro foi aplicado depois da busca, ou `status` não está no payload | Confira `python kb_qdrant.py info` e o `query_filter` do `query_points`. |
 | `Coleção ... indexada com outro modelo` | Mudou o `EMBEDDING_MODEL` | `python indexar.py --recriar` |
 | `UserWarning: Payload indexes have no effect in the local Qdrant` | Normal no modo local | Nada. Num servidor Qdrant, o índice acelera o filtro. |
+| Página Agente v2: "Rotas /api/lab não encontradas" | O backend ainda é o da Aula 02 | Faça o merge da `aula03` e reinicie o uvicorn. |
+| Página Agente v2: "A pasta do Qdrant está em uso" (409) | Um `indexar.py`, `calibrar.py` ou `comparar.py` está rodando no terminal | Espere o script terminar e clique em "Verificar de novo". |
+| Página Agente v2: cartão "Agente v2 ligado" continua `TODO` | O `agent.py` ainda chama `kb.buscar` ou `PROMPT_PATH`, ou o `como_xml` não manda `versao` e `status` | Veja o passo 4 do Lab 1 · Parte 2. O cartão diz o que falta. |
+| "copie o seu agente_v1.md para prompts/agente_v2.md" | `KB_BACKEND=qdrant` com o prompt v2 ainda em `TODO` | Passo 3 do Lab 1 · Parte 2. |
 
 ---
 
@@ -1284,6 +1356,7 @@ Cada função com `TODO` lança `NotImplementedError` com a parte do lab, ex.:
 - [ ] `prompts/agente_v2.md` versionado
 - [ ] `results/teste_v2.jsonl`
 - [ ] Três limitações, cada uma com a camada que falhou: chunking, índice, prompt ou integração
+- [ ] Print da página Agente v2 com o progresso do grupo e o painel Comparação
 
 ### Resultados do v2
 

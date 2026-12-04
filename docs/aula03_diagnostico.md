@@ -76,8 +76,9 @@ Por que a 3.3 é longa: ela exercita a subdivisão do `structural()` (vira 2 chu
 caminho de títulos) e põe a regra oposta longe do título, como um documento antigo mal estruturado.
 
 O `kb.trechos()` do v1 só lê `dataset/`, então a fixture não entra no agente v1. Ela entra no v2
-pelo `chunkers.secoes()`, que lê `dataset/` e `DATASET_LAB3_DIR` e usa o `Documento:` e o
-`Status:` do cabeçalho.
+pelo `chunkers.secoes()`, que faz o mesmo corte por seção (conferido contra o `/kb/chunks`: 42 de
+42 iguais), lê `dataset/` e `DATASET_LAB3_DIR` e usa o `Documento:` e o `Status:` do cabeçalho.
+O `chunkers.py` não importa o `kb.py`, para funcionar com o v1 de qualquer grupo.
 
 Sem o filtro de vigência, a fixture vence a versão vigente nas duas perguntas de versão:
 
