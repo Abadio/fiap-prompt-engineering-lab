@@ -1,6 +1,6 @@
 // Peças comuns aos painéis da página Agente v2.
 import { useState, type ReactNode } from 'react';
-import type { Carga, Colecao, ErroLab, StatusPasso } from './api';
+import type { Carga, Colecao, ErroLab } from './api';
 
 /** Cores dos gráficos: azul e laranja da paleta validada para o fundo escuro (dataviz). */
 export const COR = {
@@ -17,17 +17,6 @@ export const COR = {
   texto: '#e6e6ea',
   textoSec: '#b7b7be',
 };
-
-const ICONE: Record<StatusPasso, string> = { ok: '✓', todo: '○', pendente: '…', erro: '!' };
-const ROTULO: Record<StatusPasso, string> = { ok: 'feito', todo: 'TODO', pendente: 'falta rodar', erro: 'erro' };
-
-export function Selo({ status }: { status: StatusPasso }) {
-  return (
-    <span className={`selo selo--${status}`}>
-      <span aria-hidden="true">{ICONE[status]}</span> {ROTULO[status]}
-    </span>
-  );
-}
 
 /** Caixa de erro. Um TODO pendente (HTTP 501 ou mensagem "Aula 03 · ...") aparece como aviso, não como falha. */
 export function CaixaErro({ erro }: { erro: ErroLab }) {

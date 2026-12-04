@@ -1,4 +1,7 @@
-"""Compara estratégias de chunking (Aula 03 · Lab 2 · Parte 3). Completo.
+"""Compara estratégias de chunking (Aula 03 · Lab 2 · Parte 3).
+
+O grupo escreve medir(): as métricas de UMA pergunta (TODO). O resto (rodar as buscas, somar as
+perguntas, gravar o .md e o .json) já está pronto.
 
 A primeira linha é sempre o v1 do grupo (raio_x.py: o kb.trechos() da Aula 02, em memória, sem
 filtro). Depois, cada coleção do Qdrant (uma por estratégia ou tamanho), com e sem o filtro de
@@ -53,6 +56,26 @@ SAIDA = metricas.BASE_DIR / "results" / "comparacao_chunking"
 V1 = "v1 do grupo"
 
 
+def medir(resultados: list[dict], pergunta: dict) -> dict:
+    """Métricas de UMA pergunta, a partir da lista que a busca devolveu (do maior para o menor score,
+    até K_MRR itens). Devolve, por exemplo:
+
+        {"posicao": 2, "hit3": True, "rr": 0.5, "tokens": 310, "desatualizados": 1}
+
+    - posicao: 1, 2, 3... do primeiro chunk certo (metricas.posicao já faz isso), ou None;
+    - hit3: o chunk certo está entre os K primeiros;
+    - rr: 1 / posicao, ou 0 quando não há chunk certo (a média de rr é o MRR);
+    - tokens: o custo do contexto, metricas.tokens() dos textos que iriam ao prompt;
+    - desatualizados: quantos dos K primeiros têm status diferente de "vigente".
+    """
+    # TODO [Aula 03 · Lab 2 · Parte 3] Calcule as cinco métricas acima.
+    #   Os textos que iriam ao prompt são metricas.contexto(c) dos K primeiros, sem repetir: no
+    #   parent_child, o mesmo pai pode vir duas vezes (list(dict.fromkeys(...)) tira a repetição).
+    #   O status pode faltar nos trechos do v1: use c.get("status", "vigente").
+    # Teste: python comparar.py. A linha do v1 e as das coleções aparecem com Hit@3, MRR e tokens.
+    raise NotImplementedError("Aula 03 · Lab 2 · Parte 3: calcule as métricas de uma pergunta em comparar.medir()")
+
+
 def avaliar(
     nome: str,
     perguntas: list[dict],
@@ -74,17 +97,18 @@ def avaliar(
         resultados = buscar(p["pergunta"])
         estrategia = estrategia or (resultados[0].get("estrategia", "") if resultados else "")
         top = resultados[:K]
-        pos = metricas.posicao(resultados, p)
-        contextos = list(dict.fromkeys(metricas.contexto(c) for c in top))  # o pai repetido entra uma vez
+        m = medir(resultados, p)
         linhas.append(
             {
                 "id": p["id"],
                 "armadilha": p["armadilha"],
                 "tem_resposta": p["tem_resposta"],
-                "posicao_evidencia": pos,
+                "posicao_evidencia": m["posicao"],
+                "hit3": m["hit3"],
+                "rr": m["rr"],
                 "substituido_em": next((i for i, c in enumerate(resultados, 1) if c.get("status", "vigente") != "vigente"), None),
-                "desatualizados_top3": sum(c.get("status", "vigente") != "vigente" for c in top),
-                "tokens_contexto": metricas.tokens(contextos),
+                "desatualizados_top3": m["desatualizados"],
+                "tokens_contexto": m["tokens"],
                 "top3": [
                     {"doc": c["doc"], "secao": c["secao"], "versao": c.get("versao", ""), "status": c.get("status", "vigente"),
                      "score": round(c["score"], 4)}
@@ -99,8 +123,8 @@ def avaliar(
         "filtro_vigente": filtro,
         "chunks": chunks,
         "palavras_por_chunk": palavras,
-        "hit3_evidencia": round(sum(bool(x["posicao_evidencia"] and x["posicao_evidencia"] <= K) for x in com) / len(com), 3),
-        "mrr": round(statistics.mean(1 / x["posicao_evidencia"] if x["posicao_evidencia"] else 0 for x in com), 3),
+        "hit3_evidencia": round(sum(bool(x["hit3"]) for x in com) / len(com), 3),
+        "mrr": round(statistics.mean(x["rr"] for x in com), 3),
         "tokens_por_pergunta": round(statistics.mean(x["tokens_contexto"] for x in linhas)),
         "desatualizados_top3": sum(x["desatualizados_top3"] for x in linhas),
         "perguntas": linhas,
@@ -193,8 +217,8 @@ def executar(colecoes: list[str], perguntas: list[dict], saida: Path = SAIDA, ec
         for filtro in (False, True):
             try:
                 resultados.append(avaliar(colecao, perguntas, filtro))
-            except NotImplementedError:
-                resultados.append({"colecao": colecao, "filtro_vigente": filtro, "erro": "filtro ainda é TODO"})
+            except NotImplementedError as erro:
+                resultados.append({"colecao": colecao, "filtro_vigente": filtro, "erro": f"TODO: {erro}"})
     if eco:
         for r in resultados:
             if "erro" in r:

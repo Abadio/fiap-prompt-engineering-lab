@@ -87,78 +87,89 @@ def _resumo_ponto(p) -> dict:
 # ---------------------------------------------------------------- progresso
 
 
-def _passo(id_: str, etapa: str, titulo: str, status: str, detalhe: str) -> dict:
-    return {"id": id_, "etapa": etapa, "titulo": titulo, "status": status, "detalhe": detalhe}
+def _passo(id_: str, etapa: str, titulo: str, status: str, detalhe: str, aba: str) -> dict:
+    return {"id": id_, "etapa": etapa, "titulo": titulo, "status": status, "detalhe": detalhe, "aba": aba}
 
 
 @router.get("/progresso")
 def progresso() -> dict:
-    """Estado de cada parte dos labs: ok, todo (ainda lança NotImplementedError), pendente ou erro."""
-    passos = []
-
-    # Lab 1 · Parte 1: upsert + coleção do agente populada
+    """As etapas que o grupo desenvolve: ok, todo (ainda lança NotImplementedError), pendente (o código
+    está pronto, falta rodar) ou erro."""
+    import comparar
     import kb_qdrant as kq  # só stdlib e config no topo: importa mesmo sem qdrant-client
 
-    if _todo(kq.indexar):
-        passos.append(_passo("l1p1", "Lab 1 · Parte 1", "Indexar no Qdrant", "todo",
-                             "kb_qdrant.indexar(): payload, ID uuid5 e upsert"))
+    passos = []
+
+    # Lab 1 · Parte 1: coleção, embeddings, payload, ID estável e upsert
+    if _todo(kq.criar_colecao) or _todo(kq.indexar):
+        falta = [f for f, fn in (("criar_colecao", kq.criar_colecao), ("indexar", kq.indexar)) if _todo(fn)]
+        passos.append(_passo("l1p1", "Lab 1 · Parte 1", "Indexação", "todo", "Falta: kb_qdrant." + ", kb_qdrant.".join(falta), "indexar"))
     else:
         try:
             with _trava:
                 kb_qdrant = _qdrant()
-                n = kb_qdrant.contar(config.QDRANT_COLECAO) if kb_qdrant.cliente().collection_exists(config.QDRANT_COLECAO) else 0
-            passos.append(_passo("l1p1", "Lab 1 · Parte 1", "Indexar no Qdrant", "ok" if n else "pendente",
-                                 f"{n} pontos em {config.QDRANT_COLECAO}" if n else f"Indexe a coleção {config.QDRANT_COLECAO}"))
+                existe = kb_qdrant.cliente().collection_exists(config.QDRANT_COLECAO)
+                n = kb_qdrant.contar(config.QDRANT_COLECAO) if existe else 0
+            passos.append(_passo("l1p1", "Lab 1 · Parte 1", "Indexação", "ok" if n else "pendente",
+                                 f"{n} pontos em {config.QDRANT_COLECAO}" if n else f"Indexe a coleção {config.QDRANT_COLECAO}",
+                                 "indexar"))
         except HTTPException as erro:
-            passos.append(_passo("l1p1", "Lab 1 · Parte 1", "Indexar no Qdrant", "erro", erro.detail))
+            passos.append(_passo("l1p1", "Lab 1 · Parte 1", "Indexação", "erro", erro.detail, "indexar"))
 
-    # Lab 1 · Parte 2: filtro, ligação no agent.py e prompt v2
-    passos.append(_passo("l1p2a", "Lab 1 · Parte 2", "Filtro de vigência",
-                         "todo" if _todo(kq.buscar) else "ok",
-                         "kb_qdrant.buscar(): status = vigente no query_points"))
-    passos.append(_ligacao_agente())
+    # Lab 1 · Parte 2: busca com filtro integrado
+    passos.append(_passo("l1p2", "Lab 1 · Parte 2", "Busca com filtro", "todo" if _todo(kq.buscar) else "ok",
+                         "kb_qdrant.buscar(): embedding da pergunta, filtro status = vigente e query_points", "busca"))
+
+    # Lab 1 · Parte 3: prompt v2 e o agent.py do grupo ligado ao v2
+    falta = []
     prompt_v2 = (metricas.BASE_DIR / "prompts" / "agente_v2.md").read_text(encoding="utf-8")
-    passos.append(_passo("l1p2c", "Lab 1 · Parte 2", "Prompt v2",
-                         "todo" if "TODO [Aula 03" in prompt_v2 else "ok" if "vigente" in prompt_v2 else "pendente",
-                         "prompts/agente_v2.md com a regra de vigência"))
+    if "TODO [Aula 03" in prompt_v2 or "vigente" not in prompt_v2:
+        falta.append("prompts/agente_v2.md com a regra de vigência")
+    falta += _ligacao_agente()
+    passos.append(_passo("l1p3", "Lab 1 · Parte 3", "Prompt e agente v2", "todo" if falta else "ok",
+                         "Falta: " + "; ".join(falta) if falta else f"KB_BACKEND={config.KB_BACKEND}", "busca"))
 
-    # Lab 1 · Parte 3: perguntas do grupo e limiar escolhido
+    # Lab 1 · Parte 4: perguntas do grupo e limiar escolhido
     perguntas = json.loads(metricas.PERGUNTAS_V2.read_text(encoding="utf-8"))
     vazias = sum(not p.get("pergunta", "").strip() for p in perguntas)
     escolhido = config.KB_LIMIAR != 0.80
-    passos.append(_passo("l1p3", "Lab 1 · Parte 3", "Calibrar top-k e limiar",
+    passos.append(_passo("l1p4", "Lab 1 · Parte 4", "Calibração",
                          "ok" if escolhido and not vazias else "pendente",
                          f"KB_TOP_K={config.KB_TOP_K}, KB_LIMIAR={config.KB_LIMIAR:.2f}"
-                         + (" (padrão)" if not escolhido else "")
-                         + (f" · {vazias} pergunta(s) do grupo em branco" if vazias else "")))
+                         + (" (o padrão)" if not escolhido else "")
+                         + (f" · {vazias} pergunta(s) do grupo em branco" if vazias else ""), "calibracao"))
 
-    # Lab 2 · Parte 2: structural e o desafio
+    # Lab 2 · Parte 2: structural (parent_child é desafio opcional e não entra no stepper)
+    opcional = "" if _todo(chunkers.parent_child) else " · desafio parent_child feito"
     try:
         checagens, n = chunkers.verificar_structural()
         falhas = [m for ok, m in checagens if not ok]
         passos.append(_passo("l2p2", "Lab 2 · Parte 2", "Chunking estrutural", "erro" if falhas else "ok",
-                             f"Falhou: {falhas[0]}" if falhas else f"{n} chunks, todas as checagens ok"))
+                             f"Falhou: {falhas[0]}" if falhas else f"{n} chunks, todas as checagens ok{opcional}", "chunking"))
     except NotImplementedError:
-        passos.append(_passo("l2p2", "Lab 2 · Parte 2", "Chunking estrutural", "todo", "chunkers.structural()"))
-    passos.append(_passo("l2p2b", "Lab 2 · Parte 2", "Parent-child (opcional)",
-                         "todo" if _todo(chunkers.parent_child) else "ok", "chunkers.parent_child()"))
+        passos.append(_passo("l2p2", "Lab 2 · Parte 2", "Chunking estrutural", "todo", "chunkers.structural()", "chunking"))
 
-    # Lab 2 · Parte 3: comparação gravada e respostas avaliadas
+    # Lab 2 · Parte 3: métricas e comparação gravada
     arquivo = RESULTADOS / "comparacao_chunking.json"
-    if arquivo.exists():
+    if _todo(comparar.medir):
+        passos.append(_passo("l2p3", "Lab 2 · Parte 3", "Comparação", "todo",
+                             "comparar.medir(): Hit@3, MRR, tokens e desatualizados de uma pergunta", "comparacao"))
+    elif arquivo.exists():
         gerado = json.loads(arquivo.read_text(encoding="utf-8")).get("gerado_em", "")
-        passos.append(_passo("l2p3", "Lab 2 · Parte 3", "Comparar estratégias", "ok", f"Gerado em {gerado}"))
+        passos.append(_passo("l2p3", "Lab 2 · Parte 3", "Comparação", "ok", f"Gerado em {gerado}", "comparacao"))
     else:
-        passos.append(_passo("l2p3", "Lab 2 · Parte 3", "Comparar estratégias", "pendente",
-                             "Varredura no painel Indexar e depois Rodar comparação"))
+        passos.append(_passo("l2p3", "Lab 2 · Parte 3", "Comparação", "pendente",
+                             "Rode a varredura (painel Indexar) e depois a comparação", "comparacao"))
+
+    # Lab 2 · Parte 4: respostas avaliadas
     avaliacao = RESULTADOS / "avaliacao_respostas.json"
     if avaliacao.exists():
         d = json.loads(avaliacao.read_text(encoding="utf-8"))
-        passos.append(_passo("l2p3b", "Lab 2 · Parte 3", "Busca × resposta", "ok",
-                             f"{d['respostas_certas']} de {d['total']} respostas certas"))
+        passos.append(_passo("l2p4", "Lab 2 · Parte 4", "Busca × resposta", "ok",
+                             f"{d['respostas_certas']} de {d['total']} respostas certas", "comparacao"))
     else:
-        passos.append(_passo("l2p3b", "Lab 2 · Parte 3", "Busca × resposta", "pendente",
-                             "rodar_teste.py --versao v2 e depois Avaliar respostas"))
+        passos.append(_passo("l2p4", "Lab 2 · Parte 4", "Busca × resposta", "pendente",
+                             "rodar_teste.py --versao v2 e depois avaliar_respostas.py", "comparacao"))
 
     return {
         "config": {
@@ -173,16 +184,15 @@ def progresso() -> dict:
     }
 
 
-def _ligacao_agente() -> dict:
-    """O agent.py do grupo já usa o kb_backend e manda versao e status no como_xml?"""
-    titulo = "Agente v2 ligado no agent.py"
+def _ligacao_agente() -> list[str]:
+    """O que falta para o agent.py do grupo usar o v2 (lista vazia = ligado)."""
     try:
         import agent
 
         fonte = inspect.getsource(agent)
     except Exception as erro:  # o agent.py é do grupo: qualquer erro vira mensagem
-        return _passo("l1p2b", "Lab 1 · Parte 2", titulo, "erro", f"Não consegui ler o agent.py: {erro}")
-    faltando = [f"kb_backend.{f}" for f in ("buscar", "prompt_path") if f"kb_backend.{f}" not in fonte]
+        return [f"não consegui ler o agent.py ({erro})"]
+    faltando = [f"kb_backend.{f} no agent.py" for f in ("buscar", "prompt_path") if f"kb_backend.{f}" not in fonte]
     try:
         xml = agent.como_xml([{"doc": "d.md", "secao": "1.1", "titulo": "t", "versao": "9.9",
                                "status": "substituido", "texto": "x", "score": 0.5}])
@@ -190,9 +200,7 @@ def _ligacao_agente() -> dict:
             faltando.append("versao e status no como_xml")
     except Exception:
         faltando.append("como_xml")
-    if faltando:
-        return _passo("l1p2b", "Lab 1 · Parte 2", titulo, "todo", "Falta: " + ", ".join(faltando))
-    return _passo("l1p2b", "Lab 1 · Parte 2", titulo, "ok", f"KB_BACKEND={config.KB_BACKEND}")
+    return faltando
 
 
 # ---------------------------------------------------------------- banco vetorial
@@ -485,8 +493,7 @@ def calibracao(colecao: str = config.QDRANT_COLECAO) -> dict:
         _exigir_colecao(kb_qdrant, colecao)
         filtro = True
         if _todo(kb_qdrant.buscar):
-            filtro = False
-            aviso = "Filtro de vigência ainda é TODO (Lab 1 · Parte 2): calibração feita sem filtro."
+            raise HTTPException(501, "Aula 03 · Lab 1 · Parte 2: a calibração usa a sua busca. Implemente kb_qdrant.buscar().")
         itens = []
         for q in perguntas:
             res = kb_qdrant.buscar(q["pergunta"], k=5, filtro_vigente=filtro, colecao=colecao)

@@ -14,7 +14,7 @@ def test_progresso_lista_todas_as_partes_dos_labs():
     resp = client.get("/api/lab/progresso")
     assert resp.status_code == 200
     dados = resp.json()
-    assert {p["id"] for p in dados["passos"]} == {"l1p1", "l1p2a", "l1p2b", "l1p2c", "l1p3", "l2p2", "l2p2b", "l2p3", "l2p3b"}
+    assert {p["id"] for p in dados["passos"]} == {"l1p1", "l1p2", "l1p3", "l1p4", "l2p2", "l2p3", "l2p4"}
     assert all(p["status"] in {"ok", "todo", "pendente", "erro"} for p in dados["passos"])
     assert dados["config"]["kb_backend"] in {"memoria", "qdrant"}
 

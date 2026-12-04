@@ -65,8 +65,9 @@ export function PainelIndexar({ onIndexado }: { onIndexado: () => void }) {
       titulo="Indexar no Qdrant"
       subtitulo={
         <>
-          Faz o mesmo que <code>python indexar.py</code>, dentro do servidor: não precisa parar o uvicorn. Indexe duas vezes
-          a mesma coleção: com o upsert do Lab 1 · Parte 1 certo, a contagem não muda.
+          Roda o <strong>seu</strong> <code>kb_qdrant.criar_colecao()</code> e <code>kb_qdrant.indexar()</code>, como o{' '}
+          <code>python indexar.py</code>, mas dentro do servidor: não precisa parar o uvicorn. Indexe duas vezes a mesma
+          coleção: com o ID estável, a contagem não muda.
         </>
       }
     >

@@ -1,6 +1,6 @@
 // Página "Agente v2" (Aula 03): mostra o que o grupo está construindo nos Labs 1 e 2.
 import { useEffect, useState } from 'react';
-import { lab, useCarga } from './api';
+import { lab, type Passo, useCarga } from './api';
 import { PainelBanco } from './PainelBanco';
 import { PainelBusca } from './PainelBusca';
 import { PainelCalibracao } from './PainelCalibracao';
@@ -11,7 +11,7 @@ import { PainelIndexar } from './PainelIndexar';
 import { PainelMapa } from './PainelMapa';
 import { PainelQualidade } from './PainelQualidade';
 import { PainelRaioX } from './PainelRaioX';
-import { CaixaErro, Selo } from './ui';
+import { CaixaErro } from './ui';
 import './lab.css';
 
 const ABAS = [
@@ -32,6 +32,49 @@ type Aba = (typeof ABAS)[number]['id'];
 function abaDaUrl(): Aba {
   const pedida = window.location.hash.split('/')[2];
   return (ABAS.find((a) => a.id === pedida)?.id ?? 'raio-x') as Aba;
+}
+
+/** Progresso do grupo: um círculo por etapa, ligados por uma linha. Clicar abre o painel da etapa. */
+function Stepper({ passos, onVerificar }: { passos: Passo[]; onVerificar: () => void }) {
+  const atual = passos.findIndex((p) => p.status !== 'ok');
+  const proximo = atual >= 0 ? passos[atual] : null;
+  return (
+    <section className="stepper" aria-label="Progresso do grupo">
+      <ol className="stepper__lista">
+        {passos.map((p, i) => (
+          <li
+            key={p.id}
+            className={`etapa etapa--${p.status} ${i === atual ? 'etapa--atual' : ''} ${i > 0 && passos[i - 1].status === 'ok' ? 'etapa--ligada' : ''}`}
+            aria-current={i === atual ? 'step' : undefined}
+          >
+            <a href={`#/agente-v2/${p.aba}`} title={`${p.etapa} · ${p.detalhe}`}>
+              <span className="etapa__circulo" aria-hidden="true">
+                {p.status === 'ok' ? '✓' : p.status === 'erro' ? '!' : i + 1}
+              </span>
+              <span className="etapa__nome">{p.titulo}</span>
+              <span className="sr-only">
+                {p.etapa}: {p.status === 'ok' ? 'feito' : p.status === 'todo' ? 'a fazer' : p.status === 'pendente' ? 'falta rodar' : 'erro'}.{' '}
+                {p.detalhe}
+              </span>
+            </a>
+          </li>
+        ))}
+      </ol>
+      <p className="stepper__proximo">
+        {proximo ? (
+          <>
+            <span className="mudo">{proximo.etapa} ·</span> <strong>{proximo.titulo}</strong>{' '}
+            <span className="mudo">· {proximo.detalhe}</span>
+          </>
+        ) : (
+          <strong className="ok">Agente v2 completo.</strong>
+        )}
+        <button type="button" className="btn btn--link stepper__verificar" onClick={onVerificar}>
+          Verificar de novo
+        </button>
+      </p>
+    </section>
+  );
 }
 
 export function PaginaAgenteV2() {
@@ -74,25 +117,8 @@ export function PaginaAgenteV2() {
 
       <main className="principal">
         <div className="lab-coluna">
-          <section className="progresso" aria-label="Progresso dos labs">
-            <div className="progresso__cabeca">
-              <h2>Progresso do grupo</h2>
-              <button type="button" className="btn btn--link" onClick={atualizar}>
-                Verificar de novo
-              </button>
-            </div>
-            {progresso.erro && <CaixaErro erro={progresso.erro} />}
-            <ol className="passos">
-              {progresso.dados?.passos.map((p) => (
-                <li key={p.id} className={`passo passo--${p.status}`} title={p.detalhe}>
-                  <span className="passo__etapa">{p.etapa}</span>
-                  <strong className="passo__titulo">{p.titulo}</strong>
-                  <Selo status={p.status} />
-                  <span className="passo__detalhe">{p.detalhe}</span>
-                </li>
-              ))}
-            </ol>
-          </section>
+          {progresso.erro && <CaixaErro erro={progresso.erro} />}
+          {progresso.dados && <Stepper passos={progresso.dados.passos} onVerificar={atualizar} />}
 
           <nav className="abas" aria-label="Painéis">
             {ABAS.map((a, i) => (

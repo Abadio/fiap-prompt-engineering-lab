@@ -12,6 +12,7 @@ export interface Passo {
   titulo: string;
   status: StatusPasso;
   detalhe: string;
+  aba: string;
 }
 
 export interface ConfigLab {
