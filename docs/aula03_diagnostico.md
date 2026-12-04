@@ -24,9 +24,9 @@ Passo 0 dos labs da Aula 03. Feito com `python baixar_kb.py`, `GET /api/v1/kb/do
 
 | Item | Na base real | Consequência para os labs |
 |---|---|---|
-| Seções com mais de 300 palavras | **Nenhuma.** A maior tem 74. | O chunking estrutural fica quase igual ao corte por seção do v1. A diferença está no caminho de títulos dentro do texto. |
-| Seções com mais de 120 palavras (o `max_palavras` do `structural`) | **Nenhuma.** | A subdivisão só aparece na fixture (seção 3.3 da v2.0, com 142 palavras). |
-| Tabelas markdown | **Nenhuma.** | A armadilha (D) usa dados tabulares escritos em prosa (veja abaixo). |
+| Seções com mais de 300 palavras | **Nenhuma** na API (a maior tem 74). | Sem seção longa, o structural empata com o corte por seção e "chunk maior não é sempre melhor" não aparece. Por isso a fixture `quantum_care.md` traz a 3.1, com 318 palavras. |
+| Seções com mais de 120 palavras (o `max_palavras` do `structural`) | **Nenhuma** na API. | Nas fixtures: `quantum_care.md` 3.1 (318, vira 3 chunks) e `quantum_returns_v2.md` 3.3 (142, vira 2). |
+| Tabelas markdown | **Nenhuma** na API. | A fixture `quantum_care.md` 2.1 traz uma tabela de planos. A lista de países da `quantum_returns.md` 6.1 continua como tabela em prosa. |
 | Dados tabulares em prosa | `quantum_returns.md` 6.1 (país → prazo de arrependimento) e `quantum_shipping.md` 2.2 (status → significado) | O valor certo fica no meio de uma lista com valores parecidos. |
 
 ## 3. Exceções longe da regra
@@ -50,18 +50,39 @@ Passo 0 dos labs da Aula 03. Feito com `python baixar_kb.py`, `GET /api/v1/kb/do
 | **(B) Exceção distante** | "premium e \| platinum têm até 7 dias" | `quantum_faq.md` 1.3 | Sim | q03 |
 | **(B) Exceção distante** | "Sem o registro, vale apenas a garantia legal de 90 dias" | `quantum_warranty.md` 1.2 | Sim | q04 |
 | **(C) Sem resposta** | Criptomoeda; prazo de arrependimento no Japão; garantia contra roubo | nenhuma seção (vizinhos: `security` 1.1, `returns` 6.1, `warranty` 3.1) | Sim | q08, q09, q10 |
+| **(B) Exceção distante** | Seller sem o selo Certificado não recebe o Quantum Care: última frase de uma seção de 318 palavras | `quantum_care.md` 3.1 | **Não.** Fixture. | q12 |
 | **(D) Tabela** | Colômbia, 15 dias corridos, no meio da lista de países | `quantum_returns.md` 6.1 | Sim, em prosa | q05 |
+| **(D) Tabela** | Franquia do Quantum Care Plus (R$ 150,00) numa tabela markdown | `quantum_care.md` 2.1 | **Não.** Fixture. | q11 |
+| Prazos parecidos | 15 dias para acionar o Quantum Care, no meio da seção longa | `quantum_care.md` 3.1 | **Não.** Fixture. | q13 |
 
-Na versão dos alunos, as 10 perguntas preenchidas ficam em `backend/perguntas_teste_v2.json`
-(q01 a q10), mais 2 entradas em branco (q11 e q12) para o grupo.
+Na versão dos alunos, as 13 perguntas preenchidas ficam em `backend/perguntas_teste_v2.json`
+(q01 a q13), mais 2 entradas em branco (q14 e q15) para o grupo. As 10 perguntas que o grupo
+escreveu na Aula 02 (`perguntas_teste.json`) entram na avaliação ao lado delas.
 
 **Por que q09 e q10 são difíceis.** Elas não têm resposta, mas o melhor trecho marca 0,893 e 0,888.
 Esses scores ficam acima de várias perguntas que têm resposta. O limiar sozinho não separa os dois
 grupos, e é isso que o `calibrar.py` precisa mostrar.
 
-## 5. Fixture criada
+## 5. Fixtures criadas
 
-`dataset_lab3/quantum_returns_v2.md`. A pasta `dataset/` não foi alterada.
+Duas, em `dataset_lab3/`. A pasta `dataset/` não foi alterada. As duas têm a nota "conteúdo
+fictício para o lab da Aula 03" no cabeçalho.
+
+### 5.1 `quantum_care.md` · garantia estendida nova (vigente)
+
+| Campo | Valor |
+|---|---|
+| Documento / versão / vigência | `quantum_care.md` / 1.0 / 2026-06-01, `Status: vigente` declarado |
+| 1.1 | O que é o Quantum Care (43 palavras) |
+| 2.1 | **Tabela markdown** com três planos: prazo, queda, líquidos e franquia (80 palavras) |
+| 3.1 | **318 palavras** sobre acionamento e exclusões. O prazo de 15 dias fica no começo e a **exceção do seller Certificado** é a última frase |
+
+Por que existe: a base da API não tem seção longa nem tabela. Sem elas, o structural empata com o
+corte por seção, a curva de tamanhos não mostra nada e o caso do slide (air fryer de seller
+Certificado) não tem equivalente. Com o fixed de 60 palavras, a exceção do seller cai num chunk de
+44 palavras sem o título, e a linha do Quantum Care Plus fica num chunk sem o começo do cabeçalho.
+
+### 5.2 `quantum_returns_v2.md` · versão antiga da política de devolução (substituída)
 
 | Campo | Valor |
 |---|---|
@@ -93,7 +114,7 @@ Os slides usam outro dataset. Os equivalentes nesta base:
 
 | Exemplo do slide | Caso equivalente nesta base (doc · seção) | Pergunta |
 |---|---|---|
-| Air fryer de seller Certificado, com exceção na §8.3 da política de garantia | `quantum_warranty.md` · 1.2: a regra geral é 12 meses para QuantumTech, e as exceções ficam no fim da seção ("Sem o registro, vale apenas a garantia legal de 90 dias"; "Produtos de outras marcas... seguem a garantia do fabricante") | q04 |
+| Air fryer de seller Certificado, com exceção na §8.3 da política de garantia | `quantum_care.md` · 3.1 (fixture): produtos de sellers parceiros só recebem o Quantum Care quando o seller tem o selo Certificado, na última frase de uma seção de 318 palavras. Na base da API, o caso mais próximo é `quantum_warranty.md` · 1.2 ("Sem o registro, vale apenas a garantia legal de 90 dias") | q12, q04 |
 | Documento "Comercial" (filtro por metadado) | Não existe categoria "comercial". O campo `categoria` tem `devolucao`, `avaria`, `garantia`, `entrega`, `faq` e `seguranca`. O conteúdo comercial mais próximo é `quantum_faq.md` · 1.3 (cobertura de preço), com o filtro `categoria = faq` | q03 |
 | Lacre aberto: v2.0 substituída × v3.0 vigente | `dataset_lab3/quantum_returns_v2.md` v2.0 · 3.3 (aceita fone e lacre de software abertos) × `quantum_returns.md` v3.2 · 3.3 (não aceita) | q02 |
 | Ticket TK-0041 (criptomoeda) | Nenhuma seção responde. Vizinho mais próximo: `quantum_security.md` · 1.1 (0,847). É a mesma pergunta do teste do v1 | q08 |
