@@ -799,7 +799,7 @@ Para usar o logo oficial no cabeçalho, coloque o arquivo em `frontend/public/fi
 | Nome | RM |
 |---|---|
 | Abadio Jacob da Silva Junior | 377715 |
-| Cristian Emidio da Silva | 378749 |
+| Cristian Emidio da Silva | 378479 |
 | Lucas Estevam | 378463 |
 | Monica Estrela da Silva | 377156 |
 
