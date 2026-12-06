@@ -4,13 +4,49 @@
     "doc_esperado": "quantum_returns.md",
     "secao_esperada": "3.1"
   },
-  { "pergunta": "", "doc_esperado": "", "secao_esperada": "" },
-  { "pergunta": "", "doc_esperado": "", "secao_esperada": "" },
-  { "pergunta": "", "doc_esperado": "", "secao_esperada": "" },
-  { "pergunta": "", "doc_esperado": "", "secao_esperada": "" },
-  { "pergunta": "", "doc_esperado": "", "secao_esperada": "" },
-  { "pergunta": "", "doc_esperado": "", "secao_esperada": "" },
-  { "pergunta": "", "doc_esperado": "", "secao_esperada": "" },
-  { "pergunta": "", "doc_esperado": "", "secao_esperada": "" },
-  { "pergunta": "", "doc_esperado": "", "secao_esperada": "" }
+  {
+    "pergunta": "Em quanto tempo receberei meu dinheiro de volta?",
+    "doc_esperado": "quantum_returns.md",
+    "secao_esperada": "5.1"
+  },
+  {
+    "pergunta": "Meu fone chegou quebrado. O que devo fazer?",
+    "doc_esperado": "quantum_damage.md",
+    "secao_esperada": "2.1"
+  },
+  {
+    "pergunta": "A transportadora perdeu minha encomenda. Como proceder?",
+    "doc_esperado": "quantum_damage.md",
+    "secao_esperada": "3.1"
+  },
+  {
+    "pergunta": "Como faço para acionar a garantia do meu produto?",
+    "doc_esperado": "quantum_warranty.md",
+    "secao_esperada": "2.3"
+  },
+  {
+    "pergunta": "Como acompanho a localização da minha encomenda?",
+    "doc_esperado": "quantum_shipping.md",
+    "secao_esperada": "2.1"
+  },
+  {
+    "pergunta": "Onde consigo a nota fiscal da minha compra?",
+    "doc_esperado": "quantum_faq.md",
+    "secao_esperada": "1.2"
+  },
+  {
+    "pergunta": "Como identificar uma tentativa de golpe?",
+    "doc_esperado": "quantum_security.md",
+    "secao_esperada": "3.1"
+  },
+  {
+    "pergunta": "Meu produto apresentou defeito de funcionamento nos primeiros 30 dias após a entrega. Posso solicitar a troca?",
+    "doc_esperado": "quantum_warranty.md",
+    "secao_esperada": "2.1"
+  },
+  {
+    "pergunta": "Qual é o prazo para comunicar uma avaria causada durante o transporte?",
+    "doc_esperado": "quantum_damage.md",
+    "secao_esperada": "2.1"
+  }
 ]

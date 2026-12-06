@@ -1,76 +1,500 @@
 """Orquestração do Quantum Knowledge Agent.
 
-Fluxo completo (o que vocês vão construir):
+Fluxo completo:
 
-    1. rotear    -> router.rotear(mensagem) decide: pedido, politica, ambos, recusa ou outros
-    2. buscar    -> kb.buscar(pergunta) traz os trechos das políticas com score
-    3. consultar -> quantum_client.consultar_pedido(numero) e consultar_envio(numero) trazem os dados reais
-    4. gerar     -> monta o prompt de prompts/agente_v1.md e chama llm_client.gerar(prompt)
-    5. validar   -> confere o JSON do LLM contra o ChatResponse antes de devolver ao front
-
-No estado inicial, responder() só devolve "Backend no ar." para provar a integração com o front.
+    1. ROTEAR    -> Identifica a intenção da pergunta.
+    2. BUSCAR    -> Recupera evidências da base de conhecimento.
+    3. CONSULTAR -> Consulta pedidos e entregas na API Quantum.
+    4. GERAR     -> Monta o prompt e consulta o LLM.
+    5. VALIDAR   -> Valida a resposta e as fontes utilizadas.
 """
 
+import json
+import logging
+
 from pathlib import Path
+from xml.sax.saxutils import escape
+
+import httpx
 
 import config
-from schemas import ChatRequest, ChatResponse
+import router
+import kb
+import quantum_client
+import llm_client
 
-# Score mínimo de similaridade para aceitar um trecho como evidência (Lab 2 · Parte 1 ajuda a escolher).
+from schemas import ChatRequest, ChatResponse, Fonte
+
+
+# Configuração dos logs do agente.
+logger = logging.getLogger("agent")
+
+
+# Score mínimo de similaridade para aceitar uma evidência.
 LIMIAR = config.KB_LIMIAR
 
-# Resposta fixa para tentativas de burlar as regras (intent "recusa").
+
+# Resposta fixa para tentativas de burlar as regras.
 RECUSA = (
-    "Não posso fazer isso. Posso ajudar com dúvidas sobre pedidos, trocas, "
-    "devoluções, garantia e outras políticas da Quantum Commerce."
+    "Não posso fazer isso. Posso ajudar com dúvidas sobre pedidos, "
+    "trocas, devoluções, garantia e outras políticas "
+    "da Quantum Commerce."
 )
 
-# Resposta fixa quando não há evidência suficiente (needs_human = true).
+
+# Resposta fixa quando não há evidências suficientes.
 CONFIRMAR = (
     "Não encontrei essa informação nas políticas da Quantum Commerce. "
     "Vou encaminhar para um atendente humano confirmar com você."
 )
 
-# Modelo do prompt. É usado com .format(documentos=..., dados_pedido=..., pergunta=...).
-PROMPT_PATH = Path(__file__).resolve().parent / "prompts" / "agente_v1.md"
 
+# Resposta para perguntas fora do escopo.
+FORA_ESCOPO = (
+    "Posso ajudar com dúvidas sobre pedidos, entregas, pagamentos, "
+    "trocas, devoluções e garantias da Quantum Commerce."
+)
+
+
+# Caminho do modelo de prompt utilizado pelo agente.
+PROMPT_PATH = (
+    Path(__file__).resolve().parent
+    / "prompts"
+    / "agente_v1.md"
+)
+
+
+# ============================================================
+# FUNÇÃO AUXILIAR — CONVERTER TRECHOS PARA XML
+# ============================================================
 
 def como_xml(trechos: list[dict]) -> str:
-    """Converte os trechos devolvidos por kb.buscar() em XML para o bloco <documentos> do prompt.
+    """Converte os trechos recuperados da KB em XML."""
 
-    Cada trecho vira uma linha no formato:
+    documentos = []
 
-        <doc id="quantum_returns.md" secao="3.1" score="0.84">texto do trecho</doc>
+    for trecho in trechos:
 
-    Score com 2 casas decimais. Lista vazia vira string vazia.
-    """
-    # TODO [Lab 2 · Parte 2] Gere uma tag <doc> por trecho e junte com "\n".
-    # Dica: use t["doc"], t["secao"], t["score"] e t["texto"]; formate o score com f"{score:.2f}".
-    raise NotImplementedError("Lab 2 · Parte 2: implemente como_xml(trechos) em agent.py")
+        doc = escape(
+            str(trecho["doc"]),
+            {'"': "&quot;"}
+        )
 
+        secao = escape(
+            str(trecho["secao"]),
+            {'"': "&quot;"}
+        )
+
+        score = float(trecho["score"])
+
+        texto = escape(str(trecho["texto"]))
+
+        documentos.append(
+            f'<doc id="{doc}" '
+            f'secao="{secao}" '
+            f'score="{score:.2f}">'
+            f'{texto}</doc>'
+        )
+
+    return "\n".join(documentos)
+
+
+# ============================================================
+# FUNÇÃO PRINCIPAL — RESPONDER AO CLIENTE
+# ============================================================
 
 def responder(req: ChatRequest) -> ChatResponse:
-    """Recebe a mensagem do cliente e devolve a resposta no contrato ChatResponse.
+    """Orquestra o atendimento e retorna um ChatResponse."""
 
-    Qualquer exceção lançada aqui é capturada em main.py e vira needs_human = true.
-    """
-    # TODO [Lab 2 · Parte 2] Etapa 1 · ROTEAR
-    # Dica: intent = router.rotear(req.message). Se for "recusa", devolva RECUSA com intent="recusa".
+    # Inicializa as variáveis utilizadas durante o fluxo.
+    trechos = []
+    dados_pedido = {}
 
-    # TODO [Lab 2 · Parte 2] Etapa 2 · BUSCAR
-    # Dica: para "politica" ou "ambos", trechos = kb.buscar(req.message, k=3)
-    # e descarte os que tiverem score < LIMIAR. Sem trechos: devolva CONFIRMAR com needs_human=True.
+    # ========================================================
+    # ETAPA 1 — ROTEAR
+    # ========================================================
+    # Identifica a intenção da mensagem original do cliente.
 
-    # TODO [Lab 1 · Parte 3] Etapa 3 · CONSULTAR (rota de pedido)
-    # Dica: para "pedido" ou "ambos", extraia o número com router.PEDIDO.search(req.message) e chame
-    # quantum_client.consultar_pedido(numero) e consultar_envio(numero). Trate httpx.HTTPError e LookupError.
+    intent = router.rotear(req.message)
 
-    # TODO [Lab 2 · Parte 2] Etapa 4 · GERAR
-    # Dica: PROMPT_PATH.read_text(encoding="utf-8").format(documentos=como_xml(trechos),
-    # dados_pedido=json.dumps(pedido, ensure_ascii=False), pergunta=req.message) e llm_client.gerar(prompt).
+    logger.info(
+        "Intenção identificada: %s",
+        intent
+    )
 
-    # TODO [Lab 2 · Parte 2] Etapa 5 · VALIDAR
-    # Dica: ChatResponse.model_validate_json(saida_do_llm). Confira se cada fonte citada
-    # veio da busca (doc + secao) e use o score real do kb, nunca o que o LLM escreveu.
+    # Interrompe tentativas de manipulação das instruções.
+    if intent == "recusa":
 
-    return ChatResponse(answer="Backend no ar.", intent="desconhecida")
+        return ChatResponse(
+            answer=RECUSA,
+            sources=[],
+            needs_human=True,
+            intent="recusa",
+        )
+
+    # Trata mensagens fora do escopo do atendimento.
+    if intent == "outros":
+
+        return ChatResponse(
+            answer=FORA_ESCOPO,
+            sources=[],
+            needs_human=False,
+            intent="outros",
+        )
+
+    # ========================================================
+    # ETAPA 2 — BUSCAR
+    # ========================================================
+    # Recupera evidências da base de conhecimento quando
+    # a pergunta envolve políticas comerciais.
+
+    if intent in ("politica", "ambos"):
+
+        # Utiliza inicialmente a mensagem original.
+        pergunta_kb = req.message
+
+        # ----------------------------------------------------
+        # QUERY REWRITING — MELHORIA DA BUSCA SEMÂNTICA
+        # ----------------------------------------------------
+        # Quando a intenção é "ambos", substitui o número
+        # do pedido pela palavra "produto".
+        #
+        # Exemplo:
+        # Original:
+        # O ORD-2026-10005 chegou com chiado. Posso trocar?
+        #
+        # Consulta à KB:
+        # O produto chegou com chiado. Posso trocar?
+        #
+        # O identificador do pedido não contribui para
+        # encontrar políticas comerciais e pode reduzir
+        # o score de similaridade.
+        #
+        # A mensagem original permanece preservada para
+        # consultar a API e gerar a resposta final.
+
+        if intent == "ambos":
+
+            pergunta_kb = router.PEDIDO.sub(
+                "produto",
+                pergunta_kb,
+            )
+
+        logger.info(
+            "Pergunta original: %s",
+            req.message,
+        )
+
+        logger.info(
+            "Pergunta utilizada na KB: %s",
+            pergunta_kb,
+        )
+
+        # Recupera os três trechos mais relevantes.
+        resultados = kb.buscar(
+            pergunta_kb,
+            k=3,
+        )
+
+        # Filtra os trechos pelo limiar de similaridade.
+        trechos = [
+            trecho
+            for trecho in resultados
+            if trecho["score"] >= LIMIAR
+        ]
+
+        logger.info(
+            "Trechos aceitos: %s de %s",
+            len(trechos),
+            len(resultados),
+        )
+
+        # Registra os documentos e scores recuperados.
+        for trecho in resultados:
+
+            logger.info(
+                "Documento: %s | Seção: %s | Score: %.4f",
+                trecho["doc"],
+                trecho["secao"],
+                trecho["score"],
+            )
+
+        # Sem evidências suficientes, não consulta o LLM.
+        if not trechos:
+
+            return ChatResponse(
+                answer=CONFIRMAR,
+                sources=[],
+                needs_human=True,
+                intent=intent,
+            )
+
+    # ========================================================
+    # ETAPA 3 — CONSULTAR
+    # ========================================================
+    # Consulta a API Quantum Commerce quando a pergunta
+    # envolve um pedido ou uma combinação de pedido e política.
+
+    if intent in ("pedido", "ambos"):
+
+        # Extrai o número do pedido da mensagem original.
+        numero_encontrado = router.PEDIDO.search(
+            req.message
+        )
+
+        if not numero_encontrado:
+
+            return ChatResponse(
+                answer=(
+                    "Para consultar seu pedido, preciso "
+                    "que você informe o número do pedido."
+                ),
+                sources=[],
+                needs_human=False,
+                intent=intent,
+            )
+
+        numero = numero_encontrado.group()
+
+        logger.info(
+            "Consultando pedido: %s",
+            numero,
+        )
+
+        try:
+
+            # Consulta os dados do pedido.
+            pedido = quantum_client.consultar_pedido(
+                numero
+            )
+
+            # Consulta os dados de envio.
+            try:
+
+                envio = quantum_client.consultar_envio(
+                    numero
+                )
+
+            except quantum_client.EnvioNaoEncontrado:
+
+                # Um pedido pode existir sem possuir envio.
+                envio = None
+
+                logger.info(
+                    "Pedido %s ainda não possui envio.",
+                    numero,
+                )
+
+            # Organiza os dados transacionais para o prompt.
+            dados_pedido = {
+                "pedido": pedido,
+                "envio": envio,
+            }
+
+            logger.info(
+                "Consulta à API Quantum realizada com sucesso."
+            )
+
+        except quantum_client.PedidoNaoEncontrado:
+
+            logger.warning(
+                "Pedido não encontrado: %s",
+                numero,
+            )
+
+            return ChatResponse(
+                answer=(
+                    f"Não encontrei o pedido {numero}. "
+                    "Verifique se o número informado está correto."
+                ),
+                sources=[],
+                needs_human=False,
+                intent=intent,
+            )
+
+        except (httpx.HTTPError, LookupError):
+
+            logger.exception(
+                "Falha ao consultar o pedido %s",
+                numero,
+            )
+
+            return ChatResponse(
+                answer=(
+                    "Não consegui consultar os dados "
+                    "do seu pedido neste momento. "
+                    "Vou encaminhar sua solicitação "
+                    "para um atendente humano."
+                ),
+                sources=[],
+                needs_human=True,
+                intent=intent,
+            )
+
+    # ========================================================
+    # ETAPA 4 — GERAR
+    # ========================================================
+    # Monta o prompt com os documentos recuperados,
+    # os dados da API e a pergunta original do cliente.
+
+    modelo_prompt = PROMPT_PATH.read_text(
+        encoding="utf-8"
+    )
+
+    prompt = modelo_prompt.format(
+
+        documentos=como_xml(trechos),
+
+        dados_pedido=escape(
+            json.dumps(
+                dados_pedido,
+                ensure_ascii=False,
+            )
+        ),
+
+        pergunta=escape(req.message),
+    )
+
+    logger.info(
+        "Enviando prompt ao LLM."
+    )
+
+    # Consulta o modelo de linguagem configurado no .env.
+    saida_llm = llm_client.gerar(prompt)
+
+    logger.info(
+        "Resposta recebida do LLM."
+    )
+
+    # Registra informações retornadas pelo modelo
+    # para facilitar a análise durante os testes.
+
+    try:
+
+        resposta_json = json.loads(saida_llm)
+
+        if isinstance(resposta_json, dict):
+
+            logger.info(
+                "Fontes retornadas pelo LLM: %s",
+                resposta_json.get("sources"),
+            )
+
+            logger.info(
+                "Intenção retornada pelo LLM: %s",
+                resposta_json.get("intent"),
+            )
+
+            logger.info(
+                "Needs_human retornado pelo LLM: %s",
+                resposta_json.get("needs_human"),
+            )
+
+    except json.JSONDecodeError:
+
+        logger.warning(
+            "O LLM retornou um JSON inválido."
+        )
+
+    # ========================================================
+    # ETAPA 5 — VALIDAR
+    # ========================================================
+    # Valida o JSON retornado pelo LLM de acordo com
+    # o contrato ChatResponse definido em schemas.py.
+
+    resposta = ChatResponse.model_validate_json(
+        saida_llm
+    )
+
+    # Cria um mapa das evidências realmente recuperadas.
+    evidencias = {
+        (
+            trecho["doc"],
+            trecho["secao"],
+        ): float(trecho["score"])
+
+        for trecho in trechos
+    }
+
+    fontes_validadas = []
+
+    # Verifica se cada documento e seção citados pelo
+    # LLM realmente estão presentes nas evidências.
+
+    for fonte in resposta.sources:
+
+        chave = (
+            fonte.doc,
+            fonte.secao,
+        )
+
+        # Impede a utilização de fontes inventadas.
+        if chave not in evidencias:
+
+            logger.warning(
+                "Fonte inválida retornada pelo LLM: %s | %s",
+                fonte.doc,
+                fonte.secao,
+            )
+
+            return ChatResponse(
+                answer=CONFIRMAR,
+                sources=[],
+                needs_human=True,
+                intent=intent,
+            )
+
+        # Utiliza o score real calculado pela KB,
+        # nunca o score informado pelo LLM.
+        fontes_validadas.append(
+
+            Fonte(
+                doc=fonte.doc,
+                secao=fonte.secao,
+                score=evidencias[chave],
+            )
+        )
+
+    # Perguntas sobre políticas devem possuir fontes
+    # verificáveis, salvo quando encaminhadas a um humano.
+
+    if intent in ("politica", "ambos"):
+
+        if not fontes_validadas and not resposta.needs_human:
+
+            logger.warning(
+                "Resposta de política sem fontes válidas."
+            )
+
+            return ChatResponse(
+                answer=CONFIRMAR,
+                sources=[],
+                needs_human=True,
+                intent=intent,
+            )
+
+    # Consultas exclusivamente transacionais não possuem
+    # referências documentais da base de conhecimento.
+
+    if intent == "pedido":
+
+        fontes_validadas = []
+
+    # Substitui as fontes do LLM pelas fontes verificadas.
+    resposta.sources = fontes_validadas
+
+    # Preserva a intenção determinada pelo roteador.
+    resposta.intent = intent
+
+    logger.info(
+        "Resposta validada com sucesso."
+    )
+
+    logger.info(
+        "Intenção final: %s | Fontes: %s | Needs_human: %s",
+        resposta.intent,
+        len(resposta.sources),
+        resposta.needs_human,
+    )
+
+    return resposta

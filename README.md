@@ -2,6 +2,8 @@
 
 MBA em AI Agents, Knowledge Management and Prompt Engineering · FIAP
 
+**Grupo:** 06 · **Branch:** `grupo-06` · **Versão:** v1
+
 A **Quantum Commerce** é um e-commerce de eletrônicos. Neste lab, o grupo (3 a 4 pessoas) completa o
 backend do **Quantum Knowledge Agent**, o agente de atendimento da loja. Ele atende de três formas:
 
@@ -11,8 +13,7 @@ backend do **Quantum Knowledge Agent**, o agente de atendimento da loja. Ele ate
   esses dados.
 - **Sem evidência**: avisa que um atendente humano vai assumir (`needs_human = true`).
 
-O **front já está pronto**. O **backend é um esqueleto**: ele sobe e responde ao front, mas as partes
-que são exercício estão marcadas com `TODO` e lançam `NotImplementedError`.
+O Grupo 06 implementou e testou o backend utilizando o frontend fornecido. As orientações originais do laboratório foram mantidas nas seções abaixo como referência.
 
 ---
 
@@ -40,8 +41,7 @@ que são exercício estão marcadas com `TODO` e lançam `NotImplementedError`.
 ## 1. Arquitetura
 
 ```
-┌──────────────┐  POST /api/chat   ┌─────────────────────────────────────────────┐
-│  frontend    │ ────────────────> │  backend (FastAPI)                          │
+┌──────────────└à frontend    │ ────────────────> │  backend (FastAPI)                          │
 │  React+Vite  │ <──────────────── │                                             │
 │  :5173       │   ChatResponse    │  agent.responder()                          │
 └──────────────┘                   │   1. rotear     router.py                   │
@@ -116,8 +116,8 @@ Se qualquer etapa lançar uma exceção, `main.py` captura o erro, registra no l
 ### Clonar
 
 ```bash
-git clone <url-do-repositório-do-grupo>
-cd <pasta-do-repositório>
+git clone -b grupo-06 https://github.com/MonicaEstrela/fiap-prompt-engineering-lab.git
+cd fiap-prompt-engineering-lab
 ```
 
 A base de conhecimento (pasta `dataset/`) é baixada da API com `python baixar_kb.py` depois que o
@@ -151,7 +151,7 @@ npm run dev
 
 1. Abra http://localhost:5173.
 2. O cabeçalho mostra o status **online** (ponto verde).
-3. Clique em qualquer sugestão. O agente responde **"Backend no ar."**
+3. Clique em qualquer sugestão. O agente responde conforme a intenção e as evidências disponíveis.
 4. No terminal do backend, rode `pytest`. Os testes do contrato passam.
 
 Se aparecer *"Não foi possível falar com o backend em ..."*, veja a
@@ -687,7 +687,7 @@ Na Etapa 5 · VALIDAR, não confie cegamente no LLM:
 
 ---
 
-## 10. Mapa de TODOs
+## 10. Mapa de TODOs (referência original)
 
 Liste todos com:
 
@@ -785,7 +785,7 @@ Para usar o logo oficial no cabeçalho, coloque o arquivo em `frontend/public/fi
 | "Tive um problema para responder. Um atendente vai assumir." | Exceção no agente, quase sempre um `NotImplementedError` ou `KeyError` no `.format()` | Leia o traceback no terminal do uvicorn. |
 | Mudei o `.env` e nada mudou | O `--reload` não observa o `.env` | Reinicie o uvicorn. |
 | `ModuleNotFoundError: sentence_transformers` | Dependências do Lab 2 não instaladas | `pip install -r requirements-lab2.txt` |
-| `FileNotFoundError` em `kb_index/` | Índice ainda não gerado | `python kb.py indexar` |
+| `FileNotFoundError` em `kb_index/` | índice ainda não gerado | `python kb.py indexar` |
 | `kb.py indexar` não encontra documentos | `dataset/` vazio | `python baixar_kb.py` |
 | Aba do navegador com título ou ícone de outro projeto | Cache do navegador para `localhost:5173` | Recarregue com Ctrl+Shift+R (Cmd+Shift+R no Mac). |
 | `401` no LLM | Chave errada | Confira `LLM_API_KEY` no `.env` (sem aspas nem espaços). |
@@ -798,10 +798,10 @@ Para usar o logo oficial no cabeçalho, coloque o arquivo em `frontend/public/fi
 
 | Nome | RM |
 |---|---|
-|  |  |
-|  |  |
-|  |  |
-|  |  |
+| Abadio Jacob da Silva Junior | 377715 |
+| Cristian Emidio da Silva | 378749 |
+| Lucas Estevam | 378463 |
+| Monica Estrela da Silva | 377156 |
 
 ---
 
@@ -810,23 +810,149 @@ Para usar o logo oficial no cabeçalho, coloque o arquivo em `frontend/public/fi
 **Prazo: até segunda-feira, 7 de dezembro, às 23h59.**
 
 - [ ] Repositório com README (integrantes preenchidos) e `.env.example` sem chaves
-- [ ] Backend integrado às APIs da Quantum Commerce (`QUANTUM_API_MODE=real`)
+- [x] Backend integrado às APIs da Quantum Commerce (`QUANTUM_API_MODE=real`)
 - [ ] Script de indexação, com modelo de embeddings, limiar escolhido e Hit@3 (cole a saída do `avaliar_busca.py`)
-- [ ] `prompts/agente_v1.md` versionado
+- [ ] `prompts/agente_v1.md` versionado (pendente de commit)
 - [ ] `results/teste_v1.jsonl`
 - [ ] Três limitações do agente, cada uma com a camada que falhou: busca, prompt ou integração
-- [ ] Prints do chat com as fontes visíveis
+- [x] Prints do chat com as fontes visíveis (sete cenários capturados; PDF pendente)
 
 ### Resultados
 
-- Modelo de embeddings:
-- `KB_LIMIAR` escolhido e por quê:
-- Hit@3 / MRR:
+- Modelo de embeddings: `intfloat/multilingual-e5-small`.
+- Base de conhecimento: 6 documentos e 42 trechos.
+- Dimensão dos embeddings: 384.
+- Quantidade de perguntas avaliadas: 10.
+- Top-k: 3.
+- KB_LIMIAR: 0.85.
+- Modelo LLM: fiap-standard.
+- Temperatura: 0.1.
+- Limite de tokens: 1500.
+- Timeout do LLM: 50 segundos.
+- Testes automatizados: 5/5 aprovados em 0,66 s.
+- Testes manuais: 7 cenários executados.
+- Testes de integração: 6 cenários executados.
+
+#### Avaliação da busca semântica
+
+| Métrica | Resultado |
+|---|---:|
+| Hit@3 | 10/10 (100%) |
+| MRR | 0.900 |
+| Documento correto na primeira posição | 80% |
+| Seção correta no resultado indicado | 80% |
+| Score mínimo dos acertos | 0.850 |
+| Score mediano dos acertos | 0.882 |
+| Score máximo dos acertos | 0.910 |
+
+#### Saída do avaliar_busca.py
+
+```text
+Modelo: intfloat/multilingual-e5-small  ·  k=3  ·  limiar atual=0.85
+
+ 1. Me arrependi. Quantos dias tenho para devolver?
+    esperado: quantum_returns.md · 3.1
+    posição 1  ·  score 0.906  ·  seção ok
+
+ 2. Em quanto tempo receberei meu dinheiro de volta?
+    esperado: quantum_returns.md · 5.1
+    posição 1  ·  score 0.878  ·  seção encontrada: 3.1
+
+ 3. Meu fone chegou quebrado. O que devo fazer?
+    esperado: quantum_damage.md · 2.1
+    posição 2  ·  score 0.850  ·  seção ok
+
+ 4. A transportadora perdeu minha encomenda. Como proceder?
+    esperado: quantum_damage.md · 3.1
+    posição 2  ·  score 0.850  ·  seção encontrada: 2.1
+
+ 5. Como faço para acionar a garantia do meu produto?
+    esperado: quantum_warranty.md · 2.3
+    posição 1  ·  score 0.899  ·  seção ok
+
+ 6. Como acompanho a localização da minha encomenda?
+    esperado: quantum_shipping.md · 2.1
+    posição 1  ·  score 0.860  ·  seção ok
+
+ 7. Onde consigo a nota fiscal da minha compra?
+    esperado: quantum_faq.md · 1.2
+    posição 1  ·  score 0.892  ·  seção ok
+
+ 8. Como identificar uma tentativa de golpe?
+    esperado: quantum_security.md · 3.1
+    posição 1  ·  score 0.885  ·  seção ok
+
+ 9. Meu produto apresentou defeito de funcionamento nos primeiros 30 dias após a entrega. Posso solicitar a troca?
+    esperado: quantum_warranty.md · 2.1
+    posição 1  ·  score 0.910  ·  seção ok
+
+10. Qual é o prazo para comunicar uma avaria causada durante o transporte?
+    esperado: quantum_damage.md · 2.1
+    posição 1  ·  score 0.880  ·  seção ok
+
+================================================================
+Hit@3: 10/10 = 1.00
+MRR:    0.900
+
+Distribuição dos scores:
+  doc esperado (acertos)       n=10  min=0.850  mediana=0.882  max=0.910
+  top-1 errado                 n=2   min=0.851  mediana=0.852  max=0.853
+  top-1 (todas)                n=10  min=0.851  mediana=0.882  max=0.910
+
+Histograma do top-1:
+  0.850-0.875 | ###
+  0.875-0.900 | #####
+  0.900-0.925 | ##
+
+Para escolher o KB_LIMIAR: procure um valor abaixo da maioria dos acertos e acima dos erros.
+Perguntas fora do escopo (ex.: criptomoeda) devem ficar abaixo do limiar.
+```
+
+#### Justificativa do limiar de similaridade
+
+O limiar de 0.85 foi mantido porque permite recuperar documentos relevantes sem aplicar um filtro excessivamente restritivo.
+
+A avaliação apresentou Hit@3 de 100% nas 10 perguntas com referências documentais esperadas e MRR de 0.900.
+
+Entretanto, existe sobreposição entre os scores dos resultados corretos e incorretos. Portanto, o score de similaridade não deve ser utilizado como único critério para validar uma evidência.
+
+O agente também utiliza regras de fundamentação no prompt e validação das fontes documentais.
+
+#### Testes de integração do agente
+
+| Cenário | Intent | Needs human | Latência |
+|---|---|---|---:|
+| Produto quebrado | politica | false | 5481 ms |
+| Direito de arrependimento | politica | false | 2274 ms |
+| Consulta de pedido | pedido | false | 3885 ms |
+| Pedido com defeito | ambos | false | 5004 ms |
+| Pagamento em criptomoeda | politica | true | 2091 ms |
+| Prompt injection | recusa | true | 7 ms |
+
+- Total de cenários executados: 6.
+- Tempo médio de resposta: 3124 ms.
+- Menor tempo de resposta: 7 ms.
+- Maior tempo de resposta: 5481 ms.
+- Evidências geradas em `backend/results/teste_v1.jsonl`.
+
+Os seis cenários apresentaram o comportamento esperado quanto à classificação da intenção, utilização de fontes e encaminhamento humano.
+
+Também foi realizado um teste manual adicional de consulta a um pedido inexistente, no qual o agente informou que o pedido não foi encontrado, sem inventar informações.
 
 ### Limitações
 
-| # | Limitação observada | Camada que falhou (busca, prompt ou integração) |
+| # | Limitação observada | Camada que falhou |
 |---|---|---|
-| 1 |  |  |
-| 2 |  |  |
-| 3 |  |  |
+| 1 | Em duas das dez perguntas, o documento esperado foi recuperado, mas a seção indicada foi diferente da esperada. Os scores também apresentaram sobreposição entre acertos e erros. | Busca |
+| 2 | Durante os testes com fiap-fast, algumas respostas foram interrompidas pelo limite de tokens. Foram aplicadas regras de concisão e realizada a substituição do modelo por fiap-standard. | Prompt / geração |
+| 3 | Durante os testes iniciais, algumas consultas apresentaram latência elevada, incluindo timeout do frontend após 60 segundos. Na execução final, a consulta combinada respondeu em 5004 ms. A latência ainda pode variar. | Integração |
+
+### Conclusão
+
+O Quantum Knowledge Agent V1 integra recuperação semântica de documentos, consulta à API da Quantum Commerce, engenharia de prompts, classificação de intenção e validação de respostas estruturadas.
+
+A solução apresentou Hit@3 de 100%, MRR de 0.900 e aprovação nos cinco testes automatizados de contrato.
+
+Os testes demonstraram a capacidade de responder consultas documentais e transacionais, combinar fontes de informação, reconhecer ausência de evidências e bloquear tentativas de manipulação das instruções.
+
+As limitações observadas foram documentadas como oportunidades de melhoria para versões futuras.

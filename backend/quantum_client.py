@@ -1,14 +1,14 @@
+
 """Cliente das APIs da Quantum Commerce.
 
 Documentação da API: Swagger em https://tool-automation-fiap-production.up.railway.app/docs
 (resumo na seção 5 do README do repositório).
 
 Modos (QUANTUM_API_MODE no .env):
-  - mock: lê mock_data/pedidos.json, envios.json e produtos.json. Já funciona.
-  - real: chama a API da Quantum com httpx. É exercício do Lab 1 · Parte 3.
+  - mock: lê mock_data/pedidos.json, envios.json e produtos.json.
+  - real: chama a API da Quantum com httpx.
 
-Os JSONs de mock são cópias de respostas reais da API, com os mesmos campos. O que funciona
-no modo mock funciona igual no modo real.
+Lab 1 · Parte 3 — Integração com a API real.
 
 Teste no terminal:
     python quantum_client.py pedido ORD-2026-10005
@@ -33,11 +33,11 @@ TIMEOUT_S = 5.0
 
 
 class PedidoNaoEncontrado(LookupError):
-    """O número de pedido não existe na Quantum Commerce (API responde 404 "Order not found")."""
+    """O número de pedido não existe na Quantum Commerce."""
 
 
 class EnvioNaoEncontrado(LookupError):
-    """O pedido existe, mas ainda não tem envio (API responde 404 "Shipment not found")."""
+    """O pedido existe, mas ainda não tem envio."""
 
 
 # ---------------------------------------------------------------- mock
@@ -50,7 +50,9 @@ def _ler_mock(nome: str) -> dict:
 
 def _simular_falha(numero: str) -> None:
     if numero == NUMERO_ERRO_SIMULADO:
-        raise httpx.HTTPError(f"[mock] Falha simulada ao consultar o pedido {numero}")
+        raise httpx.HTTPError(
+            f"[mock] Falha simulada ao consultar o pedido {numero}"
+        )
 
 
 def _consultar_pedido_mock(numero: str) -> dict:
@@ -62,7 +64,7 @@ def _consultar_pedido_mock(numero: str) -> dict:
 
 
 def _consultar_envio_mock(numero: str) -> dict:
-    _consultar_pedido_mock(numero)  # mesmo comportamento da API: pedido inexistente dá 404 antes
+    _consultar_pedido_mock(numero)
     for envio in _ler_mock("envios.json")["envios"]:
         if envio["order_id"] == numero:
             return envio
@@ -71,42 +73,107 @@ def _consultar_envio_mock(numero: str) -> dict:
 
 def _buscar_produto_mock(termo: str) -> list[dict]:
     termo = termo.lower().strip()
-    return [p for p in _ler_mock("produtos.json")["produtos"] if termo in p["name"].lower()]
+    return [
+        p for p in _ler_mock("produtos.json")["produtos"]
+        if termo in p["name"].lower()
+    ]
 
 
 # ---------------------------------------------------------------- real
 
 
 def _cabecalhos() -> dict:
-    # A API não tem autenticação. O X-Lab-Group identifica o grupo nos logs de auditoria.
+    # Identifica o grupo nos logs de auditoria da API.
     return {"X-Lab-Group": config.QUANTUM_LAB_GROUP}
 
 
+# IMPLEMENTAÇÃO 1 — Consultar pedido na API real
 def _consultar_pedido_real(numero: str) -> dict:
-    # TODO [Lab 1 · Parte 3] GET {config.QUANTUM_API_URL}/orders/{numero} com httpx,
-    # headers=_cabecalhos() e timeout=TIMEOUT_S. 404 -> raise PedidoNaoEncontrado;
-    # outros erros -> resp.raise_for_status(). Devolva resp.json().
-    raise NotImplementedError("Lab 1 · Parte 3: implemente _consultar_pedido_real em quantum_client.py")
+
+    # Monta a URL da consulta.
+    url = f"{config.QUANTUM_API_URL}/orders/{numero}"
+
+    # Executa a requisição HTTP GET.
+    resp = httpx.get(
+        url,
+        headers=_cabecalhos(),
+        timeout=TIMEOUT_S
+    )
+
+    # Trata pedido inexistente.
+    if resp.status_code == 404:
+        raise PedidoNaoEncontrado(
+            f"Pedido {numero} não encontrado"
+        )
+
+    # Trata outros erros HTTP.
+    resp.raise_for_status()
+
+    # Retorna o JSON original da API.
+    return resp.json()
 
 
+# IMPLEMENTAÇÃO 2 — Consultar envio na API real
 def _consultar_envio_real(numero: str) -> dict:
-    # TODO [Lab 1 · Parte 3] GET {config.QUANTUM_API_URL}/orders/{numero}/shipment.
-    # A API devolve 404 nos dois casos: leia resp.json()["detail"] para diferenciar
-    # "Order not found" (PedidoNaoEncontrado) de "Shipment not found" (EnvioNaoEncontrado).
-    raise NotImplementedError("Lab 1 · Parte 3: implemente _consultar_envio_real em quantum_client.py")
+
+    # Monta a URL de consulta do envio.
+    url = f"{config.QUANTUM_API_URL}/orders/{numero}/shipment"
+
+    # Executa a requisição HTTP GET.
+    resp = httpx.get(
+        url,
+        headers=_cabecalhos(),
+        timeout=TIMEOUT_S
+    )
+
+    # Diferencia pedido inexistente de pedido sem envio.
+    if resp.status_code == 404:
+        detail = resp.json().get("detail", "")
+
+        if detail == "Order not found":
+            raise PedidoNaoEncontrado(
+                f"Pedido {numero} não encontrado"
+            )
+
+        if detail == "Shipment not found":
+            raise EnvioNaoEncontrado(
+                f"Pedido {numero} ainda não tem envio"
+            )
+
+    # Trata outros erros HTTP.
+    resp.raise_for_status()
+
+    # Retorna o JSON original da API.
+    return resp.json()
 
 
+# IMPLEMENTAÇÃO 3 — Buscar produtos na API real
 def _buscar_produto_real(termo: str) -> list[dict]:
-    # TODO [Lab 1 · Parte 3] GET {config.QUANTUM_API_URL}/products/search com params={"q": termo},
-    # headers=_cabecalhos() e timeout=TIMEOUT_S. A API devolve a lista direto (sem paginação).
-    raise NotImplementedError("Lab 1 · Parte 3: implemente _buscar_produto_real em quantum_client.py")
+
+    # Monta a URL de busca de produtos.
+    url = f"{config.QUANTUM_API_URL}/products/search"
+
+    # Executa a busca utilizando o parâmetro q.
+    resp = httpx.get(
+        url,
+        params={"q": termo},
+        headers=_cabecalhos(),
+        timeout=TIMEOUT_S
+    )
+
+    # Trata possíveis erros HTTP.
+    resp.raise_for_status()
+
+    # Retorna a lista original de produtos.
+    return resp.json()
 
 
 # ---------------------------------------------------------------- interface pública
 
 
 def consultar_pedido(numero: str) -> dict:
-    """Dados do pedido: id, customer_id, status, created_at, total, currency e items[].
+    """Dados do pedido: id, customer_id, status, created_at, total,
+    currency e items[].
 
     Lança PedidoNaoEncontrado ou httpx.HTTPError.
     """
@@ -116,7 +183,8 @@ def consultar_pedido(numero: str) -> dict:
 
 
 def consultar_envio(numero: str) -> dict:
-    """Rastreio do pedido: carrier, status, tracking_code, estimated_delivery e events[].
+    """Rastreio do pedido: carrier, status, tracking_code,
+    estimated_delivery e events[].
 
     Lança PedidoNaoEncontrado, EnvioNaoEncontrado ou httpx.HTTPError.
     """
@@ -126,14 +194,19 @@ def consultar_envio(numero: str) -> dict:
 
 
 def buscar_produto(termo: str) -> list[dict]:
-    """Produtos cujo nome contém o termo (sem diferenciar maiúsculas)."""
+    """Produtos cujo nome contém o termo."""
     if config.QUANTUM_API_MODE == "mock":
         return _buscar_produto_mock(termo)
     return _buscar_produto_real(termo)
 
 
 if __name__ == "__main__":
-    comandos = {"pedido": consultar_pedido, "envio": consultar_envio, "produto": buscar_produto}
+    comandos = {
+        "pedido": consultar_pedido,
+        "envio": consultar_envio,
+        "produto": buscar_produto
+    }
+
     if len(sys.argv) != 3 or sys.argv[1] not in comandos:
         print(
             "Uso: python quantum_client.py pedido ORD-2026-10005\n"
@@ -141,10 +214,13 @@ if __name__ == "__main__":
             '     python quantum_client.py produto "buds"'
         )
         sys.exit(2)
+
     print(f"[modo {config.QUANTUM_API_MODE}]")
+
     try:
         resultado = comandos[sys.argv[1]](sys.argv[2])
     except (LookupError, httpx.HTTPError, NotImplementedError) as erro:
         print(f"{type(erro).__name__}: {erro}")
         sys.exit(1)
+
     print(json.dumps(resultado, ensure_ascii=False, indent=2))
