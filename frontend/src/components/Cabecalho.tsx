@@ -39,6 +39,9 @@ export function Cabecalho({ online, onNovaConversa }: Props) {
       <div className="cabecalho__acoes">
         <span className="cabecalho__produto">Quantum Knowledge Agent · v1</span>
         <StatusBackend online={online} />
+        <a className="btn btn--secundario btn--ancora" href="#/agente-v2">
+          Agente v2
+        </a>
         <button type="button" className="btn btn--secundario" onClick={onNovaConversa}>
           Nova conversa
         </button>

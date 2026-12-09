@@ -36,6 +36,15 @@ O Grupo 06 implementou e testou o backend utilizando o frontend fornecido. As or
 15. [Integrantes do grupo](#15-integrantes-do-grupo)
 16. [Entrega do agente v1](#16-entrega-do-agente-v1)
 
+**Aula 03 · Vector Databases e Chunking**
+
+17. [Aula 03 · visão geral](#17-aula-03--visão-geral)
+18. [Lab 1 · Agente v2 no Qdrant](#18-lab-1--agente-v2-no-qdrant-50-min)
+19. [Lab 2 · Chunking do agente v2](#19-lab-2--chunking-do-agente-v2-40-min)
+20. [Mapa de TODOs da Aula 03](#20-mapa-de-todos-da-aula-03)
+21. [Solução de problemas da Aula 03](#21-solução-de-problemas-da-aula-03)
+22. [Entrega do agente v2](#22-entrega-do-agente-v2)
+
 ---
 
 ## 1. Arquitetura
@@ -179,6 +188,12 @@ A API da Quantum é pública; a única chave secreta do projeto é a do LLM.
 | `EMBEDDING_MODEL` | `intfloat/multilingual-e5-small` | Modelo de embeddings da base de conhecimento. |
 | `KB_LIMIAR` | `0.80` | Score mínimo para aceitar um trecho como evidência. |
 | `DATASET_DIR` | `../dataset` | Pasta onde o `baixar_kb.py` grava os `quantum_*.md`. |
+| `KB_BACKEND` | `memoria` | Aula 03. `memoria` = busca do v1 em `kb_index/`; `qdrant` = agente v2 no Qdrant, com o prompt `agente_v2.md`. |
+| `KB_TOP_K` | `3` | Aula 03. Quantos trechos a busca do v2 devolve. Escolhido no Lab 1 · Parte 4. |
+| `QDRANT_PATH` | `qdrant_data` | Aula 03. Pasta do Qdrant local embutido, relativa a `backend/`. Não vai para o Git. |
+| `QDRANT_URL` | vazio | Aula 03. Opcional: URL de um servidor Qdrant (ex.: `http://localhost:6333`). Preenchido, o `QDRANT_PATH` é ignorado. |
+| `QDRANT_COLECAO` | `quantum_kb` | Aula 03. Coleção que o agente v2 consulta. |
+| `DATASET_LAB3_DIR` | `../dataset_lab3` | Aula 03. Fixtures do lab (versões substituídas), indexadas junto com o `dataset/`. |
 
 Alterou o `.env`? Reinicie o uvicorn: o `--reload` só observa arquivos `.py`.
 
@@ -791,6 +806,7 @@ Para usar o logo oficial no cabeçalho, coloque o arquivo em `frontend/public/fi
 | `401` no LLM | Chave errada | Confira `LLM_API_KEY` no `.env` (sem aspas nem espaços). |
 | `404 Order not found` na API da Quantum | Número inexistente ou no formato errado | Os pedidos são `ORD-2026-10001` a `ORD-2026-10111`, com lacunas. Teste com `ORD-2026-10005`. |
 | `404` em todas as rotas da API da Quantum | `QUANTUM_API_URL` sem o `/api/v1` | Use `https://tool-automation-fiap-production.up.railway.app/api/v1`. |
+| `Storage folder ... is already accessed by another instance of Qdrant client` | Aula 03: o uvicorn está com a pasta do Qdrant aberta | Pare o uvicorn antes de `indexar.py`, `calibrar.py` e `comparar.py`. Veja a [seção 21](#21-solução-de-problemas-da-aula-03). |
 
 ---
 
@@ -956,3 +972,585 @@ A solução apresentou Hit@3 de 100%, MRR de 0.900 e aprovação nos cinco teste
 Os testes demonstraram a capacidade de responder consultas documentais e transacionais, combinar fontes de informação, reconhecer ausência de evidências e bloquear tentativas de manipulação das instruções.
 
 As limitações observadas foram documentadas como oportunidades de melhoria para versões futuras.
+
+---
+
+# Aula 03 · Vector Databases e Chunking
+
+## 17. Aula 03 · visão geral
+
+Na Aula 02, o agente v1 buscava em trechos guardados numa lista em memória. A pergunta da Aula 03 é:
+**encontrar algo parecido é o mesmo que encontrar a informação certa?** O grupo evolui o próprio v1
+para o **agente v2** e prova, com números, o que melhorou.
+
+```
+┌──────────────┐  POST /api/chat   ┌──────────────────────────────────────────────────────┐
+│  frontend    │ ────────────────> │  backend (FastAPI)                                   │
+│  React+Vite  │ <──────────────── │  agent.responder()   (o agent.py do grupo)           │
+│  :5173       │   ChatResponse    │   1. rotear     router.py                            │
+│  #/agente-v2 │ ── /api/lab ───>  │   2. buscar     kb_backend.buscar()                  │
+└──────────────┘                   │                   memoria → kb.py (o v1 do grupo)    │
+                                   │                   qdrant  → kb_qdrant.py ──────────┐ │
+                                   │   3. consultar  quantum_client.py ──> API          │ │
+                                   │   4. gerar      kb_backend.prompt_path(), LLM      │ │
+                                   │   5. validar    schemas.py                         │ │
+                                   └────────────────────────────────────────────────────┼─┘
+                                                          top-k, status = vigente       │
+                                                                                        ▼
+ dataset/ ──────┐                                                       ┌──────────────────────┐
+                ├─> chunkers.py ──> indexar.py ──> embeddings e5 ─────> │ Qdrant (qdrant_data/)│
+ dataset_lab3/ ─┘   (estratégia)    (payload + ID estável, upsert)      │ coleção quantum_kb   │
+                                                                        └──────────────────────┘
+```
+
+| | Agente v1 (Aula 02) | Agente v2 (Aula 03) |
+|---|---|---|
+| Onde ficam os vetores | `kb_index/`, em memória | Qdrant local embutido (`qdrant_data/`), sem Docker |
+| Metadados por trecho | `doc`, `secao`, `versao`, `vigencia` | + `titulo`, `caminho`, `categoria`, `status`, `estrategia`, `posicao`, `modelo_embedding` |
+| Versões antigas | Chegam ao LLM | Filtradas na busca (`status = vigente`) |
+| Corte dos trechos | Um por seção `## ` | Escolhido no Lab 2, pelos números |
+| Top-k e limiar | `k=3` fixo, `KB_LIMIAR` da Aula 02 | `KB_TOP_K` e `KB_LIMIAR` recalibrados |
+| Prompt | `prompts/agente_v1.md` | `prompts/agente_v2.md` (regra de vigência) |
+| Como se avalia | Hit@3 da busca | Busca **e** resposta: acerto, custo em tokens e trechos desatualizados |
+
+O v1 continua funcionando. Quem escolhe é o `KB_BACKEND` do `.env`:
+
+| `KB_BACKEND` | Busca | Prompt | Quando usar |
+|---|---|---|---|
+| `memoria` (padrão) | o `kb.buscar(k=3)` do grupo | `agente_v1.md` | Até terminar o Lab 1 · Parte 3 |
+| `qdrant` | `kb_qdrant.py`, `KB_TOP_K`, só vigentes | `agente_v2.md` | Depois do Lab 1 · Parte 3 |
+
+### Arquivos novos
+
+```
+.
+├── dataset_lab3/
+│   ├── quantum_returns_v2.md  # versão 2.0 SUBSTITUÍDA da política de devolução (regras opostas)
+│   └── quantum_care.md        # garantia estendida nova: seção de 318 palavras, tabela, exceção no fim
+├── docs/
+│   └── aula03_diagnostico.md  # a base, as seções, as exceções e as armadilhas
+├── frontend/src/lab/          # página "Agente v2" (seção 17.1)       completo
+└── backend/
+    ├── requirements-lab3.txt  # qdrant-client
+    ├── raio_x.py              # o seu v1 diante da base atualizada       completo
+    ├── embeddings.py          # como um texto vira vetor                  completo
+    ├── kb_qdrant.py           # coleção, indexar, buscar, paridade        TODO coleção, indexação e busca (Lab 1)
+    ├── kb_backend.py          # escolhe v1 ou v2 pelo KB_BACKEND          completo
+    ├── chunkers.py            # estratégias de chunking                   TODO structural (Lab 2)
+    ├── indexar.py             # indexação e varredura de tamanhos         completo
+    ├── inspecionar.py         # mostra onde o chunking corta              completo
+    ├── calibrar.py            # histograma, Hit@k e limiar                completo
+    ├── comparar.py            # v1 do grupo × estratégias                 TODO métricas (Lab 2)
+    ├── avaliar_respostas.py   # busca certa × resposta certa              completo
+    ├── metricas.py            # funções de avaliação                      completo
+    ├── lab_api.py             # rotas /api/lab da página                  completo
+    ├── perguntas_teste_v2.json  # 13 perguntas com armadilha e gabarito   2 a preencher
+    └── prompts/agente_v2.md   # prompt do v2                              TODO copiar a v1 + regra
+```
+
+A Aula 03 **não mexe** nos arquivos que o grupo escreveu na Aula 02 (`agent.py`, `kb.py`,
+`router.py`, `quantum_client.py`, `prompts/agente_v1.md`, `perguntas_teste.json`). Ela **usa** esses
+arquivos: o Raio-X roda o `kb.trechos()` do grupo, a comparação põe o v1 do grupo na primeira
+linha, e as perguntas do grupo entram na avaliação ao lado das armadilhas.
+
+### Preparação (antes do Lab 1)
+
+Traga a Aula 03 para o repositório do grupo, a partir do agente v1 de vocês:
+
+```bash
+git checkout main                  # a branch com o v1 entregue
+git checkout -b aula03
+git remote add disciplina <url-do-repositório-da-disciplina>     # só na primeira vez
+git fetch disciplina
+git merge disciplina/aula03
+```
+
+O merge só acrescenta arquivos e muda poucas linhas de arquivos que vocês não editaram
+(`main.py`, `config.py`, `.env.example`, o front). Se o grupo mudou a linha `_DOC = re.compile(...)`
+do provedor mock em `llm_client.py`, resolva o conflito mantendo a versão da Aula 03.
+
+```bash
+cd backend
+source .venv/bin/activate          # Windows: .venv\Scripts\activate
+pip install -r requirements-lab3.txt
+python baixar_kb.py                # se o dataset/ ainda não estiver no repositório
+python kb.py indexar               # o índice do v1, se o kb_index/ não estiver na máquina
+python chunkers.py resumo
+```
+
+```
+estratégia      chunks   mín  mediana   máx  substituídos
+secao               47    18       53   329  2
+fixed               51     6       60    60  4
+recursive           30    30      106   120  3
+structural      ainda não implementado. Aula 03 · Lab 2 · Parte 2: ...
+```
+
+São 42 seções da API, 2 da versão antiga da política (`Status: substituido`) e 3 da garantia
+estendida nova.
+
+### A base atualizada e as armadilhas
+
+As perguntas de `perguntas_teste_v2.json` caem em armadilhas que o v1 não enxerga. Cada uma tem a
+`evidencia` (o trecho que a busca precisa trazer) e um gabarito da resposta (`fato_esperado`,
+`fato_proibido`, `needs_human_esperado`). Diagnóstico completo em
+[`docs/aula03_diagnostico.md`](docs/aula03_diagnostico.md).
+
+| Armadilha | Caso | Onde | Perguntas |
+|---|---|---|---|
+| **Versão** | 30 dias (vigente) × 7 dias (substituída); fone aberto não volta × volta | `quantum_returns.md` 3.1 e 3.3, v3.2 × v2.0 | q01, q02 |
+| **Exceção distante** | "premium e \| platinum"; "Sem o registro..."; seller Certificado no fim de uma seção de 318 palavras | `quantum_faq.md` 1.3; `quantum_warranty.md` 1.2; `quantum_care.md` 3.1 | q03, q04, q12 |
+| **Tabela** | Colômbia, 15 dias (lista em prosa); franquia do Quantum Care Plus (tabela markdown) | `quantum_returns.md` 6.1; `quantum_care.md` 2.1 | q05, q11 |
+| **Prazos parecidos** | 7 dias de avaria × 7 dias úteis de reembolso × 15 dias do Quantum Care | vários | q06, q13 |
+| **Sem resposta** | Criptomoeda; prazo no Japão; garantia contra roubo | nenhuma seção | q08, q09, q10 |
+
+### 17.1 Página "Agente v2" no front
+
+Abra http://localhost:5173/#/agente-v2 ou clique em **Agente v2** no cabeçalho do chat. Ela vem
+pronta: não é exercício. Em cima, as etapas que o grupo desenvolve, cada uma com o seu guia
+(`?etapa=l1p2` na URL abre o guia de uma etapa, útil para mandar o link à turma). Embaixo, os
+resultados, num menu lateral agrupado em Abertura, Lab 1 e Lab 2. Os botões dos painéis só
+executam o código do grupo.
+
+**Verde quer dizer que funciona, não só que o `raise` sumiu.** A cada "Verificar de novo", a página
+testa o código do grupo:
+
+| Etapa | Fica verde quando |
+|---|---|
+| Indexação | A coleção do agente tem 384 dimensões e cosseno, todo ponto tem o payload completo e o ID é o `uuid5` da chave |
+| Busca com filtro | Com filtro, vêm 3 trechos, todos vigentes e em ordem de score; sem filtro, a versão antiga aparece |
+| Prompt e agente v2 | O prompt v2 tem a regra de vigência, o `agent.py` usa o `kb_backend` e o `como_xml` manda `versao` e `status` |
+| Calibração | q14 e q15 estão completas (evidência literal na seção) e a calibração foi registrada em `results/calibracao.json` |
+| Chunking estrutural | O `structural()` passa nas checagens do `python chunkers.py teste` |
+| Comparação | O `medir()` acerta um caso de teste com resposta conhecida e o `comparar.py` gravou os resultados |
+| Busca × resposta | O `avaliar_respostas.py` gravou a avaliação |
+
+Quando uma etapa fica vermelha, a linha abaixo do stepper diz o que o teste encontrou.
+
+| Painel | O que mostra | Quando |
+|---|---|---|
+| **O que o seu grupo desenvolve** (topo) | As 7 etapas (indexação, busca, prompt e agente, calibração, chunking, comparação, busca × resposta) numa linha de círculos que ficam verdes quando a etapa funciona. Clicar numa etapa abre o guia dela: o que fazer, em que arquivos, por quê, o código para completar (com lacunas) e como testar | a aula toda |
+| **Raio-X do v1** | O seu v1 diante da base atualizada: o que acha, o que traz de velho, o que deixa passar | Abertura |
+| **Embeddings** | Dois textos, os 384 números de cada um e o cosseno entre eles | Abertura |
+| **Indexar** | O `indexar.py` com botões, e a varredura do Lab 2 | Lab 1 · Parte 1 e Lab 2 · Parte 2 |
+| **Banco vetorial** | Coleções, pontos, índices de payload e o payload de cada ponto | Lab 1 · Parte 1 |
+| **Mapa** | Os chunks em 2D: a versão substituída cai ao lado da vigente | Lab 1 · Parte 2 |
+| **Busca** | A mesma pergunta em duas coleções, com e sem o filtro | Lab 1 · Parte 2 |
+| **Calibração** | O histograma do `calibrar.py` com um controle de limiar | Lab 1 · Parte 4 |
+| **Chunking** | O documento como uma faixa, com os cortes de cada estratégia | Lab 2 · Partes 1 e 2 |
+| **Qualidade** | Tamanho dos chunks, chunks sem título, quase duplicados entre versões | Lab 2 |
+| **Comparação** | O v1 contra cada estratégia, a curva tamanho × acerto × tokens e busca × resposta | Lab 2 · Partes 3 e 4 |
+
+> **A página e o terminal disputam o Qdrant local.** Quando a página consulta o Qdrant, o uvicorn
+> abre a pasta `qdrant_data/` e os scripts do terminal passam a dar "already accessed". Com o
+> servidor no ar, use os botões da página (Indexar, Rodar a varredura, Rodar comparação); para usar
+> os scripts, pare o uvicorn.
+
+---
+
+## 18. Lab 1 · Agente v2 no Qdrant (50 min)
+
+### Abertura · Raio-X do seu v1 (5 min)
+
+**Objetivo:** ver, com o seu próprio agente, que similaridade não é o mesmo que a informação certa.
+
+```bash
+python embeddings.py
+python raio_x.py
+```
+
+O `embeddings.py` mostra como o modelo transforma texto em 384 números e compara pelo cosseno:
+
+```
+A: O cliente pode devolver o produto em até 30 dias corridos.
+B: O cliente pode devolver o produto em até 7 dias corridos.
+   vetor de 384 números, norma 1.00; começo de A: [0.0216, -0.0071, -0.0445, -0.1089]...
+   cosseno passage × passage: 0.978   query(A) × passage(B): 0.937
+```
+
+Regras opostas, vetores quase iguais. O `raio_x.py` roda o **seu** `kb.trechos()` sobre a base
+atualizada, com as suas 10 perguntas da Aula 02 e as armadilhas. Exemplo com um v1 de referência:
+
+```
+q01  0.931  versao            evidência na posição 2                 top-1: quantum_returns.md v2.0 · 3.1  [SUBSTITUÍDO na posição 1]
+q09  0.904  sem_resposta      sem resposta: PASSA do seu limiar      top-1: quantum_returns.md v3.2 · 6.1
+...
+Acerto da busca (Hit@3): 20/20
+Perguntas com um trecho SUBSTITUÍDO no top-3: 7
+Perguntas sem resposta que passam do seu limiar (0.80): 3/3
+```
+
+A busca acerta quase tudo e, mesmo assim, o agente responderia "7 dias" e inventaria respostas.
+É isso que o v2 vai resolver. Na página: painéis **Raio-X do v1** e **Embeddings**.
+
+### Parte 1 · Indexação (15 min)
+
+**Objetivo:** gravar cada trecho como um ponto do Qdrant, com vetor, metadados e um ID que não muda.
+
+Em `kb_qdrant.py`, escreva as duas funções. O cliente (`cliente()`), o modelo (`modelo()`), as
+constantes e o CLI já estão prontos.
+
+| Função | O que fazer |
+|---|---|
+| `criar_colecao()` | `create_collection` com `VectorParams(size=DIMENSAO, distance=COSINE)`; um `create_payload_index` (KEYWORD) para cada campo de `CAMPOS_INDICE` (`status`, `doc`, `categoria`): são os campos que o filtro vai usar |
+| `indexar()` | Embeddings dos chunks com o prefixo `passage: ` e `normalize_embeddings=True`; o payload com os campos de `CAMPOS_PAYLOAD`; o ID `uuid5(NAMESPACE, f"{doc}\|{versao}\|{secao}\|{estrategia}\|{posicao}")`; um `PointStruct` por chunk; o `upsert` |
+
+Por que `uuid5` e não `uuid4`? O `uuid4` é aleatório: rodar a indexação de novo duplicaria todos os
+pontos. O `uuid5` gera sempre o mesmo ID para o mesmo trecho, e o upsert sobrescreve.
+
+Indexe com o mesmo corte do v1 (`secao`) e confira contra o seu v1:
+
+```bash
+python indexar.py --estrategia secao --colecao quantum_kb
+python indexar.py --estrategia secao --colecao quantum_kb      # de novo
+python kb_qdrant.py paridade
+```
+
+```
+Estratégia secao
+  chunks gerados:      47 (2 de versões substituídas)
+  pontos enviados:     47 em 4.6 s
+  pontos na coleção:   47 antes -> 47 depois  (quantum_kb em .../backend/qdrant_data)
+  Contagem igual à anterior: o upsert é idempotente.
+...
+Mesmo top-1: 22/25 · mesmo conjunto no top-3: 18/25
+```
+
+**Funcionou se** a contagem não muda na segunda execução e a paridade com o v1 fica alta. As
+diferenças da paridade vêm da garantia estendida nova (que o v1 não conhece) e do texto que cada
+um manda para o embedding.
+
+### Parte 2 · Busca com filtro de vigência (15 min)
+
+**Objetivo:** buscar no Qdrant sem nunca devolver um trecho substituído.
+
+Em `kb_qdrant.py`, escreva `buscar(pergunta, k, filtro_vigente, colecao)`:
+
+1. o embedding da pergunta, com o prefixo `query: ` e `normalize_embeddings=True`;
+2. o filtro: com `filtro_vigente=True`,
+   `models.Filter(must=[models.FieldCondition(key="status", match=models.MatchValue(value="vigente"))])`;
+3. `cliente().query_points(collection_name=..., query=q.tolist(), query_filter=filtro, limit=k, with_payload=True)`;
+4. `_conferir_modelo(resposta.points, colecao)` e a lista de payloads com `"score"`.
+
+O filtro vai **dentro** do `query_points`. Um pós-filtro (buscar 3 e jogar fora os substituídos)
+devolveria menos de 3 trechos, e às vezes nenhum.
+
+```bash
+python kb_qdrant.py buscar "Quantos dias eu tenho para devolver um produto por arrependimento?" --sem-filtro
+python kb_qdrant.py buscar "Quantos dias eu tenho para devolver um produto por arrependimento?"
+```
+
+```
+1. ok 0.931  quantum_returns.md v2.0 · 3.1  (secao)  [SUBSTITUÍDO]
+2. ok 0.924  quantum_returns.md v3.2 · 3.1  (secao)
+3. ok 0.899  quantum_returns.md v3.2 · 3.2  (secao)
+```
+
+**Funcionou se**, sem a flag, nenhuma linha tem `[SUBSTITUÍDO]` e o 1º lugar é a v3.2 · 3.1. No
+painel **Busca**, ligue e desligue o filtro; no **Mapa**, veja a 3.1 substituída ao lado da vigente.
+
+### Parte 3 · Prompt e agente v2 (10 min)
+
+**Objetivo:** o agente do grupo passa a usar a busca nova e um prompt que sabe de versões.
+
+1. Copie o **seu** `agente_v1.md` para `prompts/agente_v2.md` (substitua o arquivo, que hoje só tem
+   um comentário `TODO`) e acrescente uma regra depois da última: cada `<doc>` traz `versao` e
+   `status`; use só trechos com `status="vigente"`; se houver versões conflitantes, prefira a mais
+   recente e avise o cliente. Mantenha as chaves `{ }` dobradas
+   ([seção 7.2](#72-atenção-às-chaves--)). Não edite a v1.
+
+2. Ligue o v2 no **seu** `agent.py`, com três mudanças pequenas:
+
+   ```python
+   import kb_backend                                    # no topo, junto dos outros imports
+
+   # Etapa 2 · BUSCAR: troque kb.buscar(req.message, k=3) por
+   trechos = [t for t in kb_backend.buscar(req.message) if t["score"] >= LIMIAR]
+
+   # Etapa 4 · GERAR: troque PROMPT_PATH.read_text(...) por
+   modelo = kb_backend.prompt_path().read_text(encoding="utf-8")
+   ```
+
+   E no `como_xml`, acrescente os dois atributos novos no `<doc>`:
+
+   ```python
+   f'<doc id="{t["doc"]}" secao="{t["secao"]}" score="{t["score"]:.2f}" '
+   f'versao="{t.get("versao", "")}" status="{t.get("status", "vigente")}">'
+   ```
+
+   Com `KB_BACKEND=memoria`, nada muda no v1.
+
+3. No `backend/.env`, ponha `KB_BACKEND=qdrant` e suba o uvicorn de novo. Pergunte no chat
+   "Quantos dias tenho para devolver por arrependimento?": a resposta tem que dizer **30 dias**.
+
+**Funcionou se** a etapa "Prompt e agente v2" do progresso da página fica verde. Se não ficar, ela
+diz o que falta.
+
+### Parte 4 · Calibrar top-k e limiar (5 min)
+
+**Objetivo:** fazer o agente saber dizer "não encontrei", com números.
+
+```bash
+python calibrar.py
+```
+
+O `calibrar.py` usa as armadilhas e as suas perguntas da Aula 02 e compara com o **seu limiar
+atual** (o da Aula 02, se o `.env` não mudou). Exemplo com um v1 de referência:
+
+```
+Score do melhor trecho (top-1) por grupo:   # com resposta   o sem resposta
+  0.85 | #          | o
+  0.86 | ##         |
+  0.87 |            |
+  0.88 | ##         | o
+  0.89 | ####       |
+  0.90 | ##         | o
+  0.91 | ##         |
+  0.92 | #####      |
+  0.93 | ##         |
+
+Hit@1: 19/20 = 0.95
+Hit@3: 20/20 = 1.00
+
+Limiar sugerido: 0.855
+  0 de 20 perguntas com resposta ficam abaixo (viram needs_human sem precisar)
+  2 de 3 perguntas sem resposta ficam acima (vão ao LLM com trecho irrelevante)
+Seu limiar atual (0.80, o da Aula 02 se o .env não mudou): 0 com resposta abaixo, 3 sem resposta acima
+```
+
+Escolha `KB_TOP_K` e `KB_LIMIAR`, ponha no `.env`, reinicie o uvicorn e justifique na
+[seção 22](#22-entrega-do-agente-v2) com a saída colada. No painel **Calibração**, arraste o limiar.
+
+| Pergunta para o grupo | Onde olhar |
+|---|---|
+| O limiar sozinho separa "com resposta" de "sem resposta"? | Histograma: `#` e `o` se misturam? |
+| Qual erro custa mais: cortar uma pergunta que tem resposta ou deixar passar uma que não tem? | As duas linhas de erros |
+| Quem segura as perguntas sem resposta que passam do limiar? | A regra do prompt (`needs_human`) |
+| Vale subir o `KB_TOP_K`? | Hit@3 × Hit@5: se não sobe, um k maior só gasta tokens |
+
+> O limiar depende do corte: depois de escolher a estratégia no Lab 2, calibre de novo.
+
+---
+
+## 19. Lab 2 · Chunking do agente v2 (40 min)
+
+### Parte 1 · Inspecionar o corte (5 min)
+
+**Objetivo:** ver onde um chunking cego corta uma exceção ao meio.
+
+```bash
+python inspecionar.py --estrategia fixed --termo "selo Certificado"
+python inspecionar.py --estrategia fixed --termo "Quantum Care Plus"
+python inspecionar.py --estrategia fixed --termo "platinum"
+```
+
+```
+── quantum_care.md v1.0 (vigente) · chunk 7 · começa na seção 3.1
+   palavras: 44   carrega o título da seção do termo: NÃO (Como acionar o Quantum Care e o que fica de fora)
+   fronteira de entrada: ...aos meses que faltam e só vale se | o plano nunca tiver sido acionado. Exceção para...
+   texto: o plano nunca tiver sido acionado. Exceção para compras no marketplace: produtos vendidos por sellers
+   parceiros só podem receber o Quantum Care quando o seller tiver o >>selo Certificado<<; ...
+```
+
+A exceção do seller Certificado ficou num chunk que não diz **de que** produto ou plano ela fala.
+Na tabela, a linha do Quantum Care Plus perdeu parte do cabeçalho. No painel **Chunking**, use os
+atalhos "Armadilha B" e compare as faixas de cada estratégia.
+
+| Estratégia | O chunk carrega o título? | A exceção ficou inteira? | Palavras |
+|---|---|---|---|
+| fixed | | | |
+| fixed, overlap 15 | | | |
+| recursive | | | |
+| secao | | | |
+
+### Parte 2 · Chunking estrutural e varredura (15 min)
+
+**Objetivo:** cada chunk carrega o seu contexto (documento › seção), e nenhum passa do tamanho máximo.
+
+Em `chunkers.py`, complete `structural(max_palavras=120)`:
+
+1. Percorra `secoes(pastas)`, que traz o corte por seção e o `caminho`, ex.:
+   `Garantia Estendida Quantum Care › 3.1 Como acionar o Quantum Care e o que fica de fora`.
+2. Divida o texto da seção com `agrupar_frases(s["texto"], max_palavras)`, que não corta frases.
+3. Para cada pedaço, gere `{**s, "texto": f'{s["caminho"]}\n{pedaco}'}`.
+
+```bash
+python chunkers.py teste
+```
+
+```
+ok      todo chunk começa pelo caminho de títulos (doc › seção) seguido de quebra de linha
+ok      nenhum chunk passa de 120 palavras, sem contar o caminho
+ok      toda seção da base gerou pelo menos um chunk
+ok      seção longa quantum_care.md v1.0 · 3.1 (318 palavras) virou 3 chunks com o mesmo título
+ok      seção longa quantum_returns.md v2.0 · 3.3 (142 palavras) virou 2 chunks com o mesmo título
+ok      nenhuma palavra das seções se perdeu nem se repetiu
+
+50 chunks de 47 seções. Tudo certo.
+```
+
+Depois, indexe a varredura (botão **Rodar a varredura** no painel Indexar, ou no terminal):
+
+```bash
+python indexar.py --varredura
+```
+
+```
+  quantum_kb_secao           secao                         47 pontos
+  quantum_kb_fixed30         fixed n=30                    99 pontos
+  quantum_kb_fixed           fixed n=60                    51 pontos
+  quantum_kb_fixed120        fixed n=120                   28 pontos
+  quantum_kb_fixed240        fixed n=240                   16 pontos
+  quantum_kb_fixed15         fixed n=60 overlap=15         64 pontos
+  quantum_kb_recursive       recursive max_palavras=120    30 pontos
+  quantum_kb_structural      structural max_palavras=120   50 pontos
+  quantum_kb_parent_child    pulada: ... (desafio opcional)
+```
+
+**Desafio opcional:** `parent_child()`. Os filhos (até 40 palavras, com o caminho) vão para o
+embedding; o pai (a seção inteira) vai para o prompt no campo `texto_pai`.
+
+### Parte 3 · Comparar as estratégias (15 min)
+
+**Objetivo:** medir cada estratégia com os mesmos números e escolher pela evidência, não pela intuição.
+
+Em `comparar.py`, escreva `medir(resultados, pergunta)`: as métricas de **uma** pergunta, a partir da
+lista que a busca devolveu. O resto (rodar as buscas, somar as perguntas, gravar o `.md` e o `.json`)
+já está pronto.
+
+| Métrica | Como calcular |
+|---|---|
+| `posicao` | 1, 2, 3... do primeiro chunk certo (`metricas.posicao` já faz isso), ou `None` |
+| `hit3` | O chunk certo está entre os 3 primeiros |
+| `rr` | `1 / posicao`, ou 0 sem chunk certo: a média de `rr` é o MRR |
+| `tokens` | `metricas.tokens()` dos textos que iriam ao prompt: `metricas.contexto(c)` dos 3 primeiros, sem repetir |
+| `desatualizados` | Quantos dos 3 primeiros têm `status` diferente de `vigente` |
+
+```bash
+python comparar.py
+```
+
+A primeira linha é o **seu v1**. Depois vêm as coleções, com e sem o filtro. Exemplo (com filtro):
+
+```
+v1 do grupo                   55 pal/chunk  Hit@3 1.00  MRR 0.925  tokens  348  desatualizados 7
+fixed30 · filtro              29 pal/chunk  Hit@3 0.55  MRR 0.591  tokens  127  desatualizados 0
+fixed · filtro                56 pal/chunk  Hit@3 0.80  MRR 0.764  tokens  251  desatualizados 0
+fixed120 · filtro            103 pal/chunk  Hit@3 0.90  MRR 0.829  tokens  479  desatualizados 0
+fixed240 · filtro            180 pal/chunk  Hit@3 0.90  MRR 0.817  tokens  848  desatualizados 0
+structural · filtro           63 pal/chunk  Hit@3 1.00  MRR 0.975  tokens  320  desatualizados 0
+```
+
+Leia a curva no painel **Comparação** ("Chunk maior não é sempre melhor"): o fixed melhora de 30
+para 120 palavras e depois para de melhorar, enquanto os tokens quase dobram. O structural chega
+mais longe com menos tokens, porque respeita as seções.
+
+### Parte 4 · Busca × resposta (5 min)
+
+**Objetivo:** fechar o agente v2 e medir a **resposta**, não só a busca.
+
+```bash
+python indexar.py --estrategia structural --colecao quantum_kb --recriar   # a estratégia escolhida
+python calibrar.py                                                          # o limiar muda com o corte
+# suba o uvicorn com KB_BACKEND=qdrant e, em outro terminal:
+python rodar_teste.py --versao v2
+python avaliar_respostas.py
+```
+
+```
+q01  versao            busca ok   resposta certa                (posição 1)
+q09  sem_resposta      busca —    resposta inventou             (sem resposta; 1º trecho parecido com score 0.893)
+...
+Respostas certas: 14 de 15
+q09: sem resposta; 1º trecho parecido com score 0.893, e o agente respondeu mesmo assim. Similaridade alta não é evidência.
+```
+
+O `avaliar_respostas.py` classifica cada resposta pelo gabarito (fato esperado, fato proibido e
+`needs_human`), sem LLM. Nas perguntas em que a **busca acertou e a resposta errou**, e nas
+**inventadas**, está a lição da aula: similaridade não garante a resposta certa. Decida a camada
+que falhou: chunking, índice, prompt ou integração.
+
+---
+
+## 20. Mapa de TODOs da Aula 03
+
+```bash
+grep -rn "TODO \[Aula 03" backend --exclude-dir=.venv
+```
+
+| Etapa | Arquivo | O que fazer | Teste |
+|---|---|---|---|
+| **Lab 1 · Parte 1 · Indexação** | `kb_qdrant.py` | `criar_colecao()`: coleção 384/cosseno e índices de payload; `indexar()`: embeddings, payload, ID `uuid5` e upsert | `python indexar.py --estrategia secao` duas vezes e `python kb_qdrant.py paridade` |
+| **Lab 1 · Parte 2 · Busca** | `kb_qdrant.py` | `buscar()`: embedding da pergunta, filtro `status = vigente` dentro do `query_points` | `python kb_qdrant.py buscar "..." --sem-filtro` × sem a flag |
+| **Lab 1 · Parte 3 · Prompt e agente** | `prompts/agente_v2.md` | Copiar o seu `agente_v1.md` e acrescentar a regra de vigência | Chat com `KB_BACKEND=qdrant` |
+| | `agent.py` (do grupo) | Etapas 2 e 4 pelo `kb_backend`; `versao` e `status` no `como_xml` | Etapa "Prompt e agente v2" da página |
+| **Lab 1 · Parte 4 · Calibração** | `perguntas_teste_v2.json` | q14 e q15, do grupo, com evidência e gabarito | `python calibrar.py` |
+| | `.env` e README | `KB_TOP_K` e `KB_LIMIAR`, com a justificativa | `python calibrar.py` |
+| **Lab 2 · Parte 2 · Chunking** | `chunkers.py` | `structural()` | `python chunkers.py teste` |
+| | `chunkers.py` | `parent_child()` (desafio opcional) | `python inspecionar.py --estrategia parent_child --termo "platinum"` |
+| **Lab 2 · Parte 3 · Comparação** | `comparar.py` | `medir()`: posição, Hit@3, MRR, tokens e desatualizados de uma pergunta | `python comparar.py` |
+| **Lab 2 · Parte 4 · Busca × resposta** | README | Estratégia escolhida, com os números e o motivo | `python avaliar_respostas.py` |
+
+Cada função com `TODO` lança `NotImplementedError` com a parte do lab, ex.:
+`Aula 03 · Lab 1 · Parte 2: busque com o filtro de vigência em kb_qdrant.buscar()`. O prompt v2
+com o comentário `TODO` também: com `KB_BACKEND=qdrant`, `kb_backend.prompt_path()` lança o erro
+até o grupo escrever o prompt. A ligação no `agent.py` é do arquivo do grupo, então não tem
+`raise`: quem confere é a etapa "Prompt e agente v2" do progresso da página.
+
+---
+
+## 21. Solução de problemas da Aula 03
+
+| Sintoma | Causa provável | O que fazer |
+|---|---|---|
+| `Storage folder .../qdrant_data is already accessed by another instance of Qdrant client` | O uvicorn ou outro script está com a pasta aberta. O Qdrant local trava a pasta para um processo só. | Com o uvicorn no ar, use os botões da página. Para usar os scripts, pare o uvicorn (Ctrl+C). Para os dois ao mesmo tempo, use um servidor: `docker run -p 6333:6333 qdrant/qdrant` e `QDRANT_URL=http://localhost:6333`. |
+| `ModuleNotFoundError: qdrant_client` | Dependências da Aula 03 não instaladas | `pip install -r requirements-lab3.txt` |
+| `O seu v1 ainda não está completo` no Raio-X ou na comparação | O `kb.trechos()` da Aula 02 ainda lança `NotImplementedError` | Termine o v1 (seção 8) antes da Aula 03. |
+| `FileNotFoundError` em `kb_index/` no `paridade` | O índice do v1 não está nesta máquina | `python kb.py indexar` |
+| A contagem de pontos dobra a cada `indexar.py` | O ID não é estável (`uuid4`, ou faltou um campo na chave) | Use `uuid5(NAMESPACE, f"{doc}\|{versao}\|{secao}\|{estrategia}\|{posicao}")` e rode com `--recriar`. |
+| "A coleção tem N pontos para M chunks" | Mudou a estratégia ou os parâmetros e indexou na mesma coleção | `python indexar.py ... --recriar` |
+| `A coleção quantum_kb não existe` | Ainda não indexou, ou indexou em outra coleção | `python indexar.py --estrategia secao --colecao quantum_kb` |
+| Chat responde "Tive um problema para responder" com `KB_BACKEND=qdrant` | `NotImplementedError` do filtro ou do prompt v2, coleção vazia ou lock | Leia o traceback do uvicorn. |
+| O substituído continua aparecendo com o filtro | O filtro foi aplicado depois da busca, ou `status` não está no payload | Confira `python kb_qdrant.py info` e o `query_filter` do `query_points`. |
+| `teste_v2.jsonl não existe` no `avaliar_respostas.py` | O teste fim a fim ainda não rodou | `python rodar_teste.py --versao v2` com o backend no ar |
+| Página: "Rotas /api/lab não encontradas" | O backend ainda é o da Aula 02 | Faça o merge da `aula03` e reinicie o uvicorn. |
+| Página: "A pasta do Qdrant está em uso" (409) | Um script do terminal está rodando | Espere o script terminar e clique em "Verificar de novo". |
+| Página: a etapa "Prompt e agente v2" não fica verde | O prompt v2 ainda tem o `TODO`, o `agent.py` ainda chama `kb.buscar` ou `PROMPT_PATH`, ou o `como_xml` não manda `versao` e `status` | Lab 1 · Parte 3. A linha abaixo do progresso diz o que falta. |
+| `UserWarning: Payload indexes have no effect in the local Qdrant` | Normal no modo local | Nada. Num servidor Qdrant, o índice acelera o filtro. |
+
+---
+
+## 22. Entrega do agente v2
+
+**Prazo: até segunda-feira, 14 de dezembro, às 23h59.**
+
+- [ ] Backend com `KB_BACKEND=qdrant` e os metadados no payload (cole a saída de `python kb_qdrant.py info`)
+- [ ] Filtro de vigência testado (cole a busca da armadilha de versão com e sem `--sem-filtro`)
+- [ ] `KB_TOP_K` e `KB_LIMIAR` justificados com a saída do `calibrar.py`
+- [ ] `results/comparacao_chunking.md`, com a estratégia escolhida e o motivo **em números** (acerto, tokens, desatualizados)
+- [ ] `results/teste_v2.jsonl` e `results/avaliacao_respostas.md`
+- [ ] `prompts/agente_v2.md`
+- [ ] Três limitações, cada uma com a camada que falhou: chunking, índice, prompt ou integração
+- [ ] Print da página Agente v2 com o progresso do grupo e o painel Comparação
+
+### Resultados do v2
+
+- Estratégia de chunking escolhida e por quê:
+- `KB_TOP_K` escolhido e por quê:
+- `KB_LIMIAR` escolhido e por quê:
+- v1 × v2 (cole as duas linhas do `comparar.py`):
+- Respostas certas e o que a tabela busca × resposta mostrou:
+
+Saída do `calibrar.py`:
+
+```
+(cole aqui)
+```
+
+### Limitações do v2
+
+| # | Limitação observada | Camada que falhou (chunking, índice, prompt ou integração) |
+|---|---|---|
+| 1 |  |  |
+| 2 |  |  |
+| 3 |  |  |

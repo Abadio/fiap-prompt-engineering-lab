@@ -49,7 +49,7 @@ TEMPERATURE = 0.1
 _DOC = re.compile(
     r'<doc id="(?P<doc>[^"]+)" '
     r'secao="(?P<secao>[^"]+)" '
-    r'score="(?P<score>[\d.]+)">'
+    r'score="(?P<score>[\d.]+)"[^>]*>'
 )
 
 

@@ -10,6 +10,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 import agent
 import config
+import lab_api
 from schemas import ChatRequest, ChatResponse
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
@@ -23,6 +24,9 @@ app.add_middleware(
     allow_methods=["GET", "POST"],
     allow_headers=["Content-Type"],
 )
+
+# Página "Agente v2" do front (Aula 03): rotas só de leitura, mais indexar e comparar.
+app.include_router(lab_api.router)
 
 
 @app.get("/health")
