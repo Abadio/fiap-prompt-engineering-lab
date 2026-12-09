@@ -37,7 +37,9 @@ MAX_RETRIES = 0
 
 
 # Limite de tokens gerados na resposta.
-MAX_TOKENS = 1500
+# Aula 03: 1500 cortava a resposta do fiap-fast na pergunta que junta pedido e política
+# (prompt v2 mais longo + dados do pedido): "interrompida pelo limite de tokens".
+MAX_TOKENS = 3000
 
 
 # Temperatura baixa para respostas mais consistentes.

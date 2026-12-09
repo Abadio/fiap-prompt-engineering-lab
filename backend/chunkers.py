@@ -213,20 +213,27 @@ def structural(max_palavras: int = 120, pastas: list[Path] | None = None) -> lis
         "Política de Trocas e Devoluções › 3.3 Produtos que não podem ser devolvidos...\\n<texto>";
       - seção com mais de max_palavras vira vários chunks, todos começando pelo mesmo caminho.
     """
-    # TODO [Aula 03 · Lab 2 · Parte 2] Para cada s em secoes(pastas):
-    #   - divida s["texto"] em pedaços com agrupar_frases(s["texto"], max_palavras);
-    #   - para cada pedaço, gere {**s, "texto": f'{s["caminho"]}\n{pedaco}'} (caminho + quebra de linha + pedaço).
-    # Devolva a lista. Teste: python chunkers.py teste
-    raise NotImplementedError("Aula 03 · Lab 2 · Parte 2: implemente structural() em chunkers.py")
+    chunks = []
+    for s in secoes(pastas):
+        # Seção longa vira vários pedaços, sem cortar frases; cada um repete o caminho de títulos,
+        # para o chunk nunca perder "de que documento e seção" ele fala.
+        for pedaco in agrupar_frases(s["texto"], max_palavras):
+            chunks.append({**s, "texto": f'{s["caminho"]}\n{pedaco}'})
+    return chunks
 
 
 def parent_child(max_filho: int = 40, pastas: list[Path] | None = None) -> list[dict]:
     """Desafio opcional. Filhos pequenos (até max_filho palavras) vão para o embedding;
     o pai (a seção inteira, com o caminho) vai para o prompt, no campo extra "texto_pai".
     """
-    # TODO [Aula 03 · Lab 2 · Parte 2 · desafio opcional] Como o structural(), com pedaços de até
-    # max_filho palavras, e cada chunk leva também "texto_pai": f'{s["caminho"]}\n{s["texto"]}'.
-    raise NotImplementedError("Aula 03 · Lab 2 · Parte 2 (desafio opcional): implemente parent_child() em chunkers.py")
+    chunks = []
+    for s in secoes(pastas):
+        # O pai é a seção inteira com o caminho: é o que vai para o prompt.
+        pai = f'{s["caminho"]}\n{s["texto"]}'
+        # Os filhos são pequenos (mais precisos na busca) e também levam o caminho.
+        for pedaco in agrupar_frases(s["texto"], max_filho):
+            chunks.append({**s, "texto": f'{s["caminho"]}\n{pedaco}', "texto_pai": pai})
+    return chunks
 
 
 ESTRATEGIAS = {

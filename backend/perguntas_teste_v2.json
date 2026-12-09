@@ -185,26 +185,33 @@
   },
   {
     "id": "q14",
-    "pergunta": "",
+    "pergunta": "Meu pedido deu R$ 350,00. A entrega expressa também sai com frete grátis?",
     "tem_resposta": true,
-    "doc_esperado": "",
-    "secao_esperada": "",
-    "evidencia": "",
-    "armadilha": "",
-    "fato_esperado": [],
+    "doc_esperado": "quantum_shipping.md",
+    "secao_esperada": "1.3",
+    "evidencia": "A entrega expressa é sempre cobrada à parte",
+    "armadilha": "excecao",
+    "fato_esperado": [
+      "cobrada à parte",
+      "cobrada separadamente",
+      "paga à parte",
+      "é cobrada"
+    ],
     "fato_proibido": [],
     "needs_human_esperado": false
   },
   {
     "id": "q15",
-    "pergunta": "",
+    "pergunta": "Quanto custa a entrega expressa para a minha cidade?",
     "tem_resposta": false,
     "doc_esperado": "",
     "secao_esperada": "",
     "evidencia": "",
-    "armadilha": "",
+    "armadilha": "sem_resposta",
     "fato_esperado": [],
-    "fato_proibido": [],
+    "fato_proibido": [
+      "a entrega expressa custa"
+    ],
     "needs_human_esperado": true
   }
 ]

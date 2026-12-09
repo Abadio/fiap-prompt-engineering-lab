@@ -1524,33 +1524,124 @@ até o grupo escrever o prompt. A ligação no `agent.py` é do arquivo do grupo
 
 **Prazo: até segunda-feira, 14 de dezembro, às 23h59.**
 
-- [ ] Backend com `KB_BACKEND=qdrant` e os metadados no payload (cole a saída de `python kb_qdrant.py info`)
-- [ ] Filtro de vigência testado (cole a busca da armadilha de versão com e sem `--sem-filtro`)
-- [ ] `KB_TOP_K` e `KB_LIMIAR` justificados com a saída do `calibrar.py`
-- [ ] `results/comparacao_chunking.md`, com a estratégia escolhida e o motivo **em números** (acerto, tokens, desatualizados)
-- [ ] `results/teste_v2.jsonl` e `results/avaliacao_respostas.md`
-- [ ] `prompts/agente_v2.md`
-- [ ] Três limitações, cada uma com a camada que falhou: chunking, índice, prompt ou integração
+- [x] Backend com `KB_BACKEND=qdrant` e os metadados no payload (cole a saída de `python kb_qdrant.py info`)
+- [x] Filtro de vigência testado (cole a busca da armadilha de versão com e sem `--sem-filtro`)
+- [x] `KB_TOP_K` e `KB_LIMIAR` justificados com a saída do `calibrar.py`
+- [x] `results/comparacao_chunking.md`, com a estratégia escolhida e o motivo **em números** (acerto, tokens, desatualizados)
+- [x] `results/teste_v2.jsonl` e `results/avaliacao_respostas.md`
+- [x] `prompts/agente_v2.md`
+- [x] Três limitações, cada uma com a camada que falhou: chunking, índice, prompt ou integração
 - [ ] Print da página Agente v2 com o progresso do grupo e o painel Comparação
 
 ### Resultados do v2
 
-- Estratégia de chunking escolhida e por quê:
-- `KB_TOP_K` escolhido e por quê:
-- `KB_LIMIAR` escolhido e por quê:
-- v1 × v2 (cole as duas linhas do `comparar.py`):
-- Respostas certas e o que a tabela busca × resposta mostrou:
+Configuração final (`backend/.env`): `KB_BACKEND=qdrant`, coleção `quantum_kb` com chunking
+**structural** (`max_palavras=120`), `KB_TOP_K=3`, `KB_LIMIAR=0.84`, prompt `prompts/agente_v2.md`.
 
-Saída do `calibrar.py`:
+- **Estratégia de chunking escolhida e por quê:** `structural`, com filtro de vigência. Hit@3 de 1,00 e
+  MRR de 0,944 (empatado só com o `parent_child`), com **305 tokens por pergunta** (14% menos que o v1)
+  e **0 trechos desatualizados** no top-3. O `fixed` perde acerto (Hit@3 de 0,57 a 0,91) porque separa a
+  exceção do assunto, e aumentar o chunk do `fixed` (120 → 240 palavras) quase dobra os tokens sem
+  melhorar o acerto. O `parent_child` empata no MRR, mas o `agent.py` do grupo manda o `texto` (filho)
+  para o prompt, e não o `texto_pai`, então a resposta ficaria com menos contexto.
+- **`KB_TOP_K` escolhido e por quê:** 3. Com o structural, Hit@3 = Hit@5 = 1,00 (21/21): subir o k só
+  acrescentaria tokens. Com k menor, a evidência que vem em 2º ou 3º lugar (Hit@1 = 0,90) se perderia.
+- **`KB_LIMIAR` escolhido e por quê:** 0,84. É o único corte em que **nenhuma** pergunta com resposta fica
+  abaixo (a mais baixa, a coloquial "fone quebrado", marca 0,847). Com 0,85 (o da Aula 02), 2 perguntas
+  com resposta virariam `needs_human` sem precisar. O limiar sozinho não separa os grupos (com resposta
+  0,847–0,935; sem resposta 0,847–0,893): quem segura as perguntas sem resposta são as regras 6, 30 e 31
+  do prompt v2, que seguraram as 4.
+- **v1 × v2** (`python comparar.py`: o v1 do grupo e a coleção do agente com filtro):
+
+  ```
+  v1 do grupo                   61 pal/chunk  Hit@3 1.00  MRR 0.865  tokens  355  desatualizados 6
+  quantum_kb · filtro           63 pal/chunk  Hit@3 1.00  MRR 0.944  tokens  305  desatualizados 0
+  ```
+- **Respostas certas e o que a tabela busca × resposta mostrou:** **15 de 15** na execução final
+  (`results/avaliacao_respostas.md`): 11 certas e 4 sem resposta seguradas com `needs_human`. O caminho
+  até lá mostra a lição da aula:
+  - 1ª rodada: **10 de 15**. Em q03, q07, q11 e q12 a busca acertou (posição 1) e a resposta errou: o
+    roteador por palavras-chave do grupo não conhece "Quantum Care", "seller", "recondicionado" nem
+    "preço de outra loja", classificava como `outros` e o agente nem buscava. A q09 (Japão) inventou
+    "30 dias" a partir de um trecho com score 0,893. Correção: no v2, `outros` consulta a base antes de
+    desistir (`agent.py`), e a regra 31 do prompt proíbe estender uma regra a um caso que os trechos
+    não citam.
+  - A pergunta de pedido + política ("ORD-2026-10005 chegou com chiado") falhava sempre: a resposta do
+    `fiap-fast` era cortada pelo limite de 1.500 tokens com o prompt v2, que é mais longo. Subimos o
+    `MAX_TOKENS` para 3.000 (`llm_client.py`) e acrescentamos a data de referência (regra 32), porque o
+    modelo contava os 30 dias da garantia a partir da data de hoje.
+
+Saída do `calibrar.py` (coleção `quantum_kb`, structural, com filtro):
 
 ```
-(cole aqui)
+Score do melhor trecho (top-1) por grupo:   # com resposta   o sem resposta
+  0.84 | ##         | o
+  0.85 | #          |
+  0.86 |            | o
+  0.87 | ##         |
+  0.88 | ##         | o
+  0.89 | ###        | o
+  0.90 | ######     |
+  0.91 | ##         |
+  0.92 | ##         |
+  0.93 | #          |
+
+Hit@k (evidência no top-k, 21 perguntas com resposta):
+  Hit@1: 19/21 = 0.90
+  Hit@3: 21/21 = 1.00
+  Hit@5: 21/21 = 1.00
+
+Faixas: com resposta 0.847 a 0.935 · sem resposta 0.847 a 0.893
+
+Limiar sugerido: 0.847
+  1 de 21 perguntas com resposta ficam abaixo (viram needs_human sem precisar)
+  3 de 4 perguntas sem resposta ficam acima (vão ao LLM com trecho irrelevante)
+
+Outros cortes:   limiar   com resposta abaixo   sem resposta acima
+                 0.83      0                     4
+                 0.85      2                     3
+                 0.87      3                     2
+                 0.88      5                     2
 ```
+
+Saída do `python kb_qdrant.py info` (coleção do agente):
+
+```
+Coleção quantum_kb: 50 pontos
+
+  quantum_care.md        v1.0   vigente      structural      5 pontos
+  quantum_damage.md      v1.4   vigente      structural      7 pontos
+  quantum_faq.md         v4.0   vigente      structural      7 pontos
+  quantum_returns.md     v2.0   substituido  structural      3 pontos
+  quantum_returns.md     v3.2   vigente      structural      9 pontos
+  quantum_security.md    v1.1   vigente      structural      6 pontos
+  quantum_shipping.md    v2.0   vigente      structural      7 pontos
+  quantum_warranty.md    v2.1   vigente      structural      6 pontos
+```
+
+Filtro de vigência na armadilha de versão (`python kb_qdrant.py buscar "Quantos dias eu tenho para
+devolver um produto por arrependimento?"`, medido com o corte `secao` do Lab 1):
+
+```
+--sem-filtro
+1. ok 0.931  quantum_returns.md v2.0 · 3.1  (secao)  [SUBSTITUÍDO]
+2. ok 0.924  quantum_returns.md v3.2 · 3.1  (secao)
+3. ok 0.899  quantum_returns.md v3.2 · 3.2  (secao)
+
+com filtro (status = vigente)
+1. ok 0.924  quantum_returns.md v3.2 · 3.1  (secao)
+2. ok 0.899  quantum_returns.md v3.2 · 3.2  (secao)
+3. ok 0.898  quantum_returns.md v3.2 · 6.1  (secao)
+```
+
+Perguntas do grupo em `perguntas_teste_v2.json`:
+- **q14**, com resposta, armadilha de exceção: "A entrega expressa também sai com frete grátis?". A evidência está em `quantum_shipping.md` 1.3: "A entrega expressa é sempre cobrada à parte".
+- **q15**, sem resposta: "Quanto custa a entrega expressa para a minha cidade?". A base não tem tabela de preço.
 
 ### Limitações do v2
 
 | # | Limitação observada | Camada que falhou (chunking, índice, prompt ou integração) |
 |---|---|---|
-| 1 |  |  |
-| 2 |  |  |
-| 3 |  |  |
+| 1 | O roteador por palavras-chave do v1 mandava para `outros` as perguntas com termos novos da base (Quantum Care, seller, recondicionado), sem buscar: 4 respostas erradas com a busca certa. No v2, `outros` passou a consultar a base, mas o roteador continua frágil para vocabulário novo. | Integração |
+| 2 | O limiar não separa "com resposta" de "sem resposta" (faixas sobrepostas entre 0,847 e 0,893): perguntas sem resposta chegam ao LLM com trechos parecidos (q09, 0,893), e só a regra do prompt impede a invenção. Em rodadas anteriores, a q09 respondeu "30 dias". | Prompt |
+| 3 | No Windows, o `--recriar` do Qdrant local não apagava a pasta da coleção (o SQLite continua aberto e o `rmtree` ignora o erro), e os pontos antigos voltavam (47 + 50 = 97). Corrigido em `kb_qdrant.criar_colecao()`, que agora apaga os pontos antes da coleção. Além disso, a chave do grupo no gateway tem cota de 100 mil tokens por hora: rodadas seguidas do teste esgotam a cota, e o agente passa a responder "Tive um problema" (429). | Índice / integração |

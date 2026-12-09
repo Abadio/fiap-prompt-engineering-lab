@@ -68,12 +68,21 @@ def medir(resultados: list[dict], pergunta: dict) -> dict:
     - tokens: o custo do contexto, metricas.tokens() dos textos que iriam ao prompt;
     - desatualizados: quantos dos K primeiros têm status diferente de "vigente".
     """
-    # TODO [Aula 03 · Lab 2 · Parte 3] Calcule as cinco métricas acima.
-    #   Os textos que iriam ao prompt são metricas.contexto(c) dos K primeiros, sem repetir: no
-    #   parent_child, o mesmo pai pode vir duas vezes (list(dict.fromkeys(...)) tira a repetição).
-    #   O status pode faltar nos trechos do v1: use c.get("status", "vigente").
-    # Teste: python comparar.py. A linha do v1 e as das coleções aparecem com Hit@3, MRR e tokens.
-    raise NotImplementedError("Aula 03 · Lab 2 · Parte 3: calcule as métricas de uma pergunta em comparar.medir()")
+    top = resultados[:K]
+
+    # Posição do primeiro chunk certo (1, 2, 3...) em toda a lista, ou None.
+    posicao = metricas.posicao(resultados, pergunta)
+
+    # Os textos que iriam ao prompt: os K primeiros, sem repetir (no parent_child o mesmo pai pode vir 2x).
+    textos = list(dict.fromkeys(metricas.contexto(c) for c in top))
+
+    return {
+        "posicao": posicao,
+        "hit3": posicao is not None and posicao <= K,
+        "rr": 1 / posicao if posicao else 0.0,
+        "tokens": metricas.tokens(textos),
+        "desatualizados": sum(c.get("status", "vigente") != "vigente" for c in top),
+    }
 
 
 def avaliar(

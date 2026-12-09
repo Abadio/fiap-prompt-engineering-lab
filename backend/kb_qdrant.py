@@ -70,6 +70,10 @@ def criar_colecao(colecao: str = config.QDRANT_COLECAO, recriar: bool = False) -
 
     cl = cliente()
     if recriar and cl.collection_exists(colecao):
+        # No Windows, o delete_collection do Qdrant local não consegue apagar a pasta da coleção
+        # (o SQLite ainda está aberto e o rmtree ignora o erro): ao recriar, os pontos antigos
+        # voltavam (47 + 50 = 97). Apagar todos os pontos antes garante a coleção vazia.
+        cl.delete(collection_name=colecao, points_selector=models.FilterSelector(filter=models.Filter()))
         cl.delete_collection(colecao)
     if cl.collection_exists(colecao):
         return
@@ -77,12 +81,14 @@ def criar_colecao(colecao: str = config.QDRANT_COLECAO, recriar: bool = False) -
     # O código é o mesmo de um servidor Qdrant, onde o índice é o que torna o filtro rápido.
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", UserWarning)
-        # TODO [Aula 03 · Lab 1 · Parte 1] Crie a coleção e os índices de payload:
-        #   1. cl.create_collection(collection_name=colecao, vectors_config=models.VectorParams(...)),
-        #      com size=DIMENSAO e a distância de cosseno (models.Distance);
-        #   2. para cada campo de CAMPOS_INDICE, cl.create_payload_index(colecao, field_name=...,
-        #      field_schema=models.PayloadSchemaType.KEYWORD): são os campos que o filtro vai usar.
-        raise NotImplementedError("Aula 03 · Lab 1 · Parte 1: crie a coleção e os índices em kb_qdrant.criar_colecao()")
+        # Vetor de 384 dimensões com distância de cosseno: a mesma medida de similaridade do v1.
+        cl.create_collection(
+            collection_name=colecao,
+            vectors_config=models.VectorParams(size=DIMENSAO, distance=models.Distance.COSINE),
+        )
+        # Índice KEYWORD nos campos que os filtros usam (status, doc, categoria).
+        for campo in CAMPOS_INDICE:
+            cl.create_payload_index(colecao, field_name=campo, field_schema=models.PayloadSchemaType.KEYWORD)
 
 
 def contar(colecao: str = config.QDRANT_COLECAO) -> int:
@@ -100,16 +106,25 @@ def indexar(chunks: list[dict], colecao: str = config.QDRANT_COLECAO) -> int:
     if not chunks:
         raise ValueError("Nenhum chunk para indexar. Rode antes: python baixar_kb.py")
 
-    # TODO [Aula 03 · Lab 1 · Parte 1] Indexe os chunks:
-    #   1. vetores = modelo().encode([...], normalize_embeddings=True), com o prefixo "passage: "
-    #      antes do texto de cada chunk (é o mesmo modelo e o mesmo prefixo do v1);
-    #   2. para cada par (c, vetor): payload com os campos de CAMPOS_PAYLOAD ("modelo_embedding" vem de
-    #      config.EMBEDDING_MODEL; copie também "texto_pai" se o chunk tiver: só o parent_child usa);
-    #   3. ID estável: str(uuid.uuid5(NAMESPACE, f"{doc}|{versao}|{secao}|{estrategia}|{posicao}"));
-    #   4. models.PointStruct(id=..., vector=vetor.tolist(), payload=payload);
-    #   5. cliente().upsert(collection_name=colecao, points=pontos) e devolva len(pontos).
-    # Teste: python indexar.py --estrategia secao duas vezes. A contagem de pontos não pode mudar.
-    raise NotImplementedError("Aula 03 · Lab 1 · Parte 1: gere os embeddings e faça o upsert em kb_qdrant.indexar()")
+    # 1. Embeddings com o mesmo modelo e o mesmo prefixo do v1 ("passage: " para os trechos).
+    vetores = modelo().encode([f"passage: {c['texto']}" for c in chunks], normalize_embeddings=True)
+
+    pontos = []
+    for c, vetor in zip(chunks, vetores):
+        # 2. Payload: os metadados que a busca devolve e que o filtro usa.
+        payload = {campo: c.get(campo) for campo in CAMPOS_PAYLOAD}
+        payload["modelo_embedding"] = config.EMBEDDING_MODEL
+        if "texto_pai" in c:  # só o parent_child: o pai vai para o prompt, o filho para o embedding
+            payload["texto_pai"] = c["texto_pai"]
+        # 3. ID estável: o mesmo trecho gera sempre o mesmo ID, e o upsert sobrescreve em vez de duplicar.
+        chave = f"{c['doc']}|{c['versao']}|{c['secao']}|{c['estrategia']}|{c['posicao']}"
+        ponto_id = str(uuid.uuid5(NAMESPACE, chave))
+        # 4. Um ponto por chunk.
+        pontos.append(models.PointStruct(id=ponto_id, vector=vetor.tolist(), payload=payload))
+
+    # 5. Upsert: cria os pontos novos e sobrescreve os que já existem.
+    cliente().upsert(collection_name=colecao, points=pontos)
+    return len(pontos)
 
 
 def buscar(
@@ -130,15 +145,28 @@ def buscar(
     from qdrant_client import models
 
     k = k or config.KB_TOP_K
-    # TODO [Aula 03 · Lab 1 · Parte 2] Busque no Qdrant:
-    #   1. q = modelo().encode(...) da pergunta com o prefixo "query: " e normalize_embeddings=True;
-    #   2. filtro: se filtro_vigente, models.Filter(must=[models.FieldCondition(key="status",
-    #      match=models.MatchValue(value="vigente"))]); se não, None;
-    #   3. resposta = cliente().query_points(collection_name=colecao, query=q.tolist(),
-    #      query_filter=filtro, limit=k, with_payload=True). O filtro vai DENTRO da busca;
-    #   4. _conferir_modelo(resposta.points, colecao) e devolva [{**p.payload, "score": float(p.score)} ...].
-    # Teste: python kb_qdrant.py buscar "<pergunta da armadilha de versão>" com e sem --sem-filtro.
-    raise NotImplementedError("Aula 03 · Lab 1 · Parte 2: busque com o filtro de vigência em kb_qdrant.buscar()")
+    # 1. Embedding da pergunta, com o prefixo "query: " do e5.
+    q = modelo().encode(f"query: {pergunta}", normalize_embeddings=True)
+
+    # 2. Filtro de vigência: só pontos com status = "vigente".
+    filtro = None
+    if filtro_vigente:
+        filtro = models.Filter(
+            must=[models.FieldCondition(key="status", match=models.MatchValue(value="vigente"))]
+        )
+
+    # 3. O filtro vai DENTRO da busca: o Qdrant devolve k pontos que já passaram por ele.
+    resposta = cliente().query_points(
+        collection_name=colecao,
+        query=q.tolist(),
+        query_filter=filtro,
+        limit=k,
+        with_payload=True,
+    )
+
+    # 4. Confere o modelo da coleção e devolve o payload com o score (já em ordem decrescente).
+    _conferir_modelo(resposta.points, colecao)
+    return [{**p.payload, "score": float(p.score)} for p in resposta.points]
 
 
 def _conferir_modelo(pontos: list, colecao: str) -> None:

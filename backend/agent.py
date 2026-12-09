@@ -20,6 +20,7 @@ import httpx
 import config
 import router
 import kb
+import kb_backend  # Aula 03: escolhe v1 (memória) ou v2 (Qdrant) pelo KB_BACKEND
 import quantum_client
 import llm_client
 
@@ -87,12 +88,25 @@ def como_xml(trechos: list[dict]) -> str:
 
         score = float(trecho["score"])
 
+        # Aula 03: versão e status do trecho (o v1 não tem status; tudo nele é vigente).
+        versao = escape(
+            str(trecho.get("versao", "")),
+            {'"': "&quot;"}
+        )
+
+        status = escape(
+            str(trecho.get("status", "vigente")),
+            {'"': "&quot;"}
+        )
+
         texto = escape(str(trecho["texto"]))
 
         documentos.append(
             f'<doc id="{doc}" '
             f'secao="{secao}" '
-            f'score="{score:.2f}">'
+            f'score="{score:.2f}" '
+            f'versao="{versao}" '
+            f'status="{status}">'
             f'{texto}</doc>'
         )
 
@@ -131,6 +145,21 @@ def responder(req: ChatRequest) -> ChatResponse:
             needs_human=True,
             intent="recusa",
         )
+
+    # Aula 03 (v2): o roteador por palavras-chave não conhece termos novos da base
+    # (ex.: "Quantum Care", "seller", "recondicionado") e mandava essas perguntas para
+    # "outros", sem buscar. No v2, "outros" consulta a base antes de desistir: se algum
+    # trecho vigente passa do limiar, a pergunta segue como "politica".
+    if intent == "outros" and config.KB_BACKEND == "qdrant":
+
+        if any(
+            trecho["score"] >= LIMIAR
+            for trecho in kb_backend.buscar(req.message)
+        ):
+            logger.info(
+                "Roteador disse 'outros', mas a base tem evidência: segue como 'politica'."
+            )
+            intent = "politica"
 
     # Trata mensagens fora do escopo do atendimento.
     if intent == "outros":
@@ -190,10 +219,10 @@ def responder(req: ChatRequest) -> ChatResponse:
             pergunta_kb,
         )
 
-        # Recupera os três trechos mais relevantes.
-        resultados = kb.buscar(
+        # Recupera os trechos mais relevantes: v1 (kb.buscar, k=3) ou v2 (Qdrant,
+        # KB_TOP_K, só vigentes), conforme o KB_BACKEND do .env.
+        resultados = kb_backend.buscar(
             pergunta_kb,
-            k=3,
         )
 
         # Filtra os trechos pelo limiar de similaridade.
@@ -337,7 +366,8 @@ def responder(req: ChatRequest) -> ChatResponse:
     # Monta o prompt com os documentos recuperados,
     # os dados da API e a pergunta original do cliente.
 
-    modelo_prompt = PROMPT_PATH.read_text(
+    # agente_v1.md ou agente_v2.md, conforme o KB_BACKEND do .env.
+    modelo_prompt = kb_backend.prompt_path().read_text(
         encoding="utf-8"
     )
 
